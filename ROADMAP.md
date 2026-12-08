@@ -1,0 +1,85 @@
+# TabsVault Roadmap
+
+Steps are ordered by **technical impact**: work that every later feature depends on, or that is expensive to change later, comes first. Each step ends with a checkpoint where Ramiro tests the result before the next step starts.
+
+Legend: ✅ done · 🔨 in progress · ⏳ next · ⬜ later
+
+---
+
+## ✅ Step 0: Web core (done)
+Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export, tests.
+
+## ✅ Step 1: Native shell for Windows and Android (highest impact)
+**Why first:** this decides the runtime for everything else, including file access, audio in Android WebView, storage location, the camera and the app lifecycle. If Android audio or rendering has a problem, it has to be found before the editor is built on top.
+- Add Tauri v2 to the project with a Windows dev build and installer (.msi / NSIS .exe).
+- Android project (`tauri android init`), run it on an emulator or phone, and check that audio plays, the cursor stays in sync and auto-scroll works.
+- App icon and name, and a window layout that adapts to a phone screen.
+- **Checkpoint:** TabsVault opens as an app on your PC and on your Android phone, and the demo song plays.
+- Checkpoint feedback, fixed: the bar no longer shifts while dragging Speed; added a Volume slider (remembered between songs); speed is applied when the slider is released (dragging no longer mutes playback).
+
+## ✅ Step 2: Durable storage and backups (data safety)
+**Why now:** once you start entering your music, losing it is the worst possible failure. Browser storage inside a WebView can be cleared by the OS or by "Clear app data".
+- Move storage to **real files in the app data folder** (`songs/<id>.gp` + `library.json`) using the Tauri filesystem plugin. The repository interface stays the same, so the UI doesn't change.
+- Write with atomic save (write to a temp file, then rename) and keep the last N versions of each song.
+- **Backup/restore**: export the whole vault as one `.tabsvault` file, and import it again. This is also the base for sharing in Step 7.
+- Move existing browser data over to the new storage automatically.
+- **Checkpoint:** songs survive an app reinstall when restored from a backup file.
+- Done: file vault with atomic writes and recovery (`library.json.bak`, orphaned song files), 10 versions per song with a **History** button to restore one, automatic migration from browser storage (Windows and Android verified), **Backup** menu to back up everything, export one band, or restore with keep mine / replace / keep both. Verified uninstall → reinstall → restore on Android.
+
+## ✅ Step 3: Audio → tab (record or upload an isolated instrument), awaiting your checkpoint
+**Why here:** requested as the first improvement. It is also the riskiest unknown, since recognition accuracy can only be judged on your real playing, so it gets tested early.
+- **Input:** record in the app (PC mic or audio interface, phone mic) with an optional metronome click and count-in, or upload a file (wav/mp3/m4a/ogg/flac).
+- **Setup before analysis:** instrument and tuning (guitar or bass, any of the presets), tempo and time signature, and whether the part is single notes (riff or bass line) or has chords.
+- **Note recognition:** Spotify's Basic Pitch model (Apache-2.0) runs on the device, offline, in a background thread so the app stays responsive. Notes outside the instrument's range, ghost notes and very short blips are filtered out. In single-note mode only the strongest note at each moment is kept.
+- **Rhythm:** notes are snapped to the beat grid (16ths or triplets), converted to note lengths, grouped into bars, and gaps filled with rests.
+- **Fret choice:** a best-path search picks a string and fret for every note, keeping hand movement small, preferring comfortable positions and keeping chords playable.
+- **Review:** play the original recording and the generated tab back to back (A/B), then save as a new song or add it as a track to an existing one.
+- **Checkpoint:** a clean recording of one of your bass lines and one guitar riff become playable tabs.
+- *Honest limits:* clean or direct-input (DI) signals work best. Heavy distortion, reverb and fast legato reduce accuracy. Corrections become possible once the editor (Steps 4–5) exists.
+- Done: recording with count-in and click on one audio clock, upload of WAV/MP3/M4A/OGG/FLAC, on-device recognition in a background worker (GPU when available), live **Sensitivity**, tempo with **½× / 2×**, **beat-grid ◀ ▶** nudge (for Bluetooth headphone delay), loudness gate against hum and hiss, overtone filter for chords, A/B playback, Save to library (tagged "from audio"). Measured on test recordings: bass line 18/18 notes, power-chord riff 9/10 chords, tempo within 1 bpm. Verified in the browser, on Windows' engine and on the Android emulator (permission prompt, recording, upload).
+- Not yet: adding the transcription as a new track to an existing song (comes with the editor).
+- Checkpoint feedback round 1 (not accurate on a D-standard bass tuned to A = 432 Hz), added:
+  - **Input check**: level meter with too quiet / good / clipping zones and peak hold, input device choice, input gain, and a live **tuner** (note + cents against the chosen reference, which open string).
+  - **Reference pitch** (440 / 432 / 442 / 444 / other): audio is shifted to standard pitch before recognition. On a 432 Hz test take: 15/19 notes and wrong tempo at 440 → 19/19 notes, exact tempo at 432.
+  - **D Standard presets** (bass D G C F, guitar D G C F A D), a **custom tuning editor** (4–8 strings, saved on the device), and a **key** setting (key signature).
+  - Lowest bass notes read with extra sensitivity (the model is least confident there) with ghost / duplicate filtering.
+  - **⤓ WAV** export of a take, to share problem recordings. The audio setup is remembered between sessions.
+  - Later: include custom tunings in `.tabsvault` backups.
+
+## ⬜ Step 4: Editor engine (the core of the app)
+**Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.
+- Editing model over alphaTab's Score: a cursor (track → bar → beat → string), commands and an undo/redo stack.
+- Commands: set or clear a fret, change duration (whole → 64th), dotted notes, triplets, rests, insert or delete beats and bars, copy/paste bars, change time signature and tempo.
+- Bar validation: each bar must add up to the time signature, and overfull bars are highlighted.
+- Re-render only the bar that changed, so editing stays fast on phones.
+- Autosave, plus tests for every command.
+- **Checkpoint:** you can type a full riff with the keyboard, then save, reopen and play it.
+
+## ⬜ Step 5: Editor input and techniques
+- Desktop keyboard: number keys enter frets, arrows move the cursor, `+`/`-` change the duration, and shortcuts toggle techniques.
+- Android touch: tap a position on the tab, then use an on-screen fret number pad and duration buttons, or a fretboard view.
+- Hear each note while entering it.
+- Techniques: hammer-on/pull-off, slide, bend, vibrato, palm mute, dead note, let ring, tie, accent, plus slap/pop for bass.
+- Track settings: name, instrument, number of strings, tuning, capo. Add or remove tracks.
+- **Checkpoint:** you can write a bass line on your phone with techniques and play it back.
+
+## ⬜ Step 6: Photo → tab and ASCII import
+- Paste text tab (`e|--3--5--`), which is parsed locally and free, with a default rhythm you then adjust.
+- Photo (camera on Android, image file on PC), read by Claude vision into a structured JSON of tracks, bars, notes and chord diagrams, then into a Score.
+- A review screen with the photo next to the result in the editor. Nothing is saved until you confirm it.
+- The API key is entered in Settings and kept in secure storage.
+- **Checkpoint:** a photo of one of your handwritten sheets becomes an editable song.
+
+## ⬜ Step 7: Sharing with bandmates
+- Export selected songs or a whole band as `.tabsvault`. On import, handle duplicates (skip, replace or keep both).
+- Android "Open with TabsVault" and the share sheet. On Windows, double-clicking a file opens it in the app.
+- **Checkpoint:** you send a band's tabs to a teammate and they import them.
+
+## ⬜ Step 8: Chord boxes and polish
+- Chord diagram editor (draw, name, attach to beats), and a song-level chord list.
+- Practice extras: auto speed-up trainer (loop and increase the speed after each pass), and saved loop sections like "chorus".
+- Dark and light theme for the tab, zoom, and a fullscreen practice mode.
+
+## ⬜ Step 9: Release
+- Signed Windows installer and signed Android APK, versioning and a changelog.
+- Install guide for teammates, then a beta round with your feedback.

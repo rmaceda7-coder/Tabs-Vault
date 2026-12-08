@@ -1,0 +1,106 @@
+# TabsVault Architecture
+
+## Overview
+
+```
+┌──────────────── React UI (src/app, src/components) ────────────────┐
+│ Library ─ SongView (practice) ─ AudioImport (audio → tab)           │
+│ Dialogs (in-app confirm/alert/prompt/choose) · TabViewer · InputCheck│
+└───────────────┬───────────────────────────┬────────────────────────┘
+                │                           │
+   core/io, core/model                 src/audio
+   (alphaTab Score ⇄ GP7,              (recorder, worker, pipeline)
+    tunings, backups)                        │
+                │                     Basic Pitch (TF.js) in a Web Worker
+   src/db (repository facade)
+     ├─ FileBackend  ── Tauri fs plugin ── <AppData>/vault  (Windows / Android)
+     └─ IndexedDbBackend ── browser IndexedDB               (plain web build)
+   src/platform/files (native save/open dialogs, browser fallbacks)
+
+Tauri v2 shell (src-tauri): Windows (WebView2) · Android (System WebView)
+```
+
+Navigation is a tiny Zustand store (`src/app/store.ts`): `view = library | song(id) | audio`.
+
+## Source map
+
+| Path | Responsibility |
+|---|---|
+| `src/App.tsx` | Top bar, view switch, `DialogHost` |
+| `src/app/Library.tsx` | Bands sidebar, search/filter, song cards, New song dialog, Import, Backup menu, Audio → tab entry |
+| `src/app/SongView.tsx` | Practice view: player controls, tracks (solo/mute), details, history, export, delete |
+| `src/app/AudioImport.tsx` | Audio → tab screen: setup, input check, record/upload, analysis, result controls, save |
+| `src/app/backupActions.ts` | Export everything / one band; restore with duplicate strategy |
+| `src/app/store.ts` | View + cached bands/songs |
+| `src/components/TabViewer.tsx` | alphaTab API wrapper (render + synth player, auto-scroll container) |
+| `src/components/Dialogs.tsx` | Promise-based in-app dialogs (`ask.*`) |
+| `src/components/InputCheck.tsx` | Level meter (dBFS zones, peak hold) + tuner |
+| `src/components/TuningEditor.tsx` | Custom tuning dialog (4–8 strings) |
+| `src/core/io/gp.ts` | `loadScore` (any supported format), `exportGp7`, `summarize` (title, tempo, tracks, instrument guess) |
+| `src/core/io/library.ts` | `addScoreToLibrary`, `importFileToLibrary` |
+| `src/core/io/backup.ts` | `.tabsvault` create/read/detect/merge |
+| `src/core/model/newSong.ts` | Built-in `TUNINGS`, empty-song alphaTex builder |
+| `src/core/model/tunings.ts` | Built-in + custom tunings, note name ⇄ MIDI |
+| `src/core/model/demo.ts` | Demo song |
+| `src/db/*` | `types.ts` (Band, SongMeta, VaultBackend), `fileBackend.ts`, `idbBackend.ts`, `tauriFs.ts`, `repo.ts` (facade, migration) |
+| `src/platform/files.ts` | `isTauri`, `saveBytes`, `pickFiles`, `fileNameFromPath`, `safeFileName` |
+| `src/audio/*` | See "Audio → tab" below |
+| `scripts/make-test-audio.mjs` | Synthetic test recordings + expected notes |
+
+## Data model and storage
+
+- **Band** `{ id, name }`
+- **SongMeta** `{ id, bandId, title, artist, tempo, tags[], notes, tracks[{name, instrument, strings, tuning[]}], createdAt, updatedAt }`
+- Song content: **Guitar Pro 7 bytes** (alphaTab `Gp7Exporter`), loaded with `ScoreLoader.loadScoreFromBytes`.
+
+Native vault (`%APPDATA%\com.rmaceda.tabsvault\vault` on Windows; app files dir on Android):
+```
+library.json              { format: "tabsvault-library", version: 1, bands, songs }
+library.json.bak          previous library.json
+songs/<id>.gp
+history/<id>/<ms>.gp      ≤ 10 previous versions, newest = highest stamp
+migrated-from-browser.txt one-time migration marker
+```
+Write path: queue → keep old version (if bytes changed) → write `*.tmp` → rename → update `library.json` (copy to `.bak`, write tmp, rename). Startup: read `library.json`, fall back to `.bak`, recover `songs/*.gp` missing from the list (tag `recovered`).
+
+Backup `.tabsvault`: zip with `manifest.json { format: "tabsvault-backup", version: 1, createdAt, bands, songs }` + `songs/<id>.gp`.
+
+Local settings (`localStorage`): `tv.volume`, `tv.audioSetup`, `tv.customTunings`. These are **not** in backups yet.
+
+## Player (alphaTab)
+- `TabViewer` creates `AlphaTabApi` with `PlayerMode.EnabledSynthesizer`, soundfont `/soundfont/sonivox.sf2`, fonts `/font/` (copied by `@coderline/alphatab-vite`), scroll element = the viewer's own container (`ScrollMode.Continuous`).
+- SongView applies settings to the API: `playbackSpeed` (on slider release), `masterVolume`, `isLooping`, `metronomeVolume`, `countInVolume`, `changeTrackSolo/Mute`, `renderTracks`, staff `showStandardNotation`, `LayoutMode`.
+
+## Audio → tab
+
+```
+AudioBuffer (recording or decoded file)
+  └─ toModelInput(buffer, a4)      mono 22.05 kHz; resampled by 440/a4 (reference pitch); timeScale
+       ├─ loudnessEnvelope()        10 ms RMS envelope (for gate + silence check)
+       └─ Transcriber.analyze()     worker: Basic Pitch → frames/onsets/contours (cached)
+Transcriber.extract(sensitivity, range)   outputToNotesPoly → noteFramesToTime (cheap, repeatable)
+  (+ bass: second pass for the lowest 7 semitones at sensitivity+2, mergeExtra)
+  → gateNotes(env)                  drop notes far below the playing level
+  → rescaleNoteTimes(timeScale)     back to the original timeline
+timing:  recording → refineGridOrigin(expected = lead + output/input latency) ± gridShift
+         upload    → estimateTempo (onset autocorrelation) + estimateGridOffset (first note = downbeat)
+buildTab()
+  cleanupNotes   range, min amplitude/duration, merge re-detections, monophonic
+  quantize       grid slots, chord grouping, mono: loudest per slot, chords: overtone filter
+  assignFrets    Viterbi over string/fret candidates (hand movement, stretch, open strings)
+  songToTex      bars, ties (single notes), dotted values, triplet groups, \ks, \ts, \clef F4 for bass
+  AlphaTexImporter → Score
+```
+
+Key files: `notes.ts` (pure), `fretting.ts` (pure), `toTex.ts` (pure), `loudness.ts` (pure), `pitch.ts` (pure, YIN tuner), `buildTab.ts`, `transcriber.ts` (worker client, decoding, WAV encode), `transcribe.worker.ts` (+ `workerShim.ts`), `recorder.ts` (+ `recorder.worklet.ts`).
+
+Recorder graph: `MediaStreamSource → Gain → { AudioWorklet (PCM chunks tagged with currentFrame), Analyser (fftSize 4096: meter + tuner) }`. Metronome clicks are scheduled on the same `AudioContext` clock with a look-ahead timer. getUserMedia disables echo cancellation, noise suppression and AGC.
+
+## Platform notes
+- **Windows:** WebView2. File save/open via the dialog plugin. Mic permission is handled by WebView2 (not yet verified by the user).
+- **Android:** System WebView. Tauri's `RustWebChromeClient` turns WebView permission requests into runtime permissions (`RECORD_AUDIO` declared in the manifest). Content URIs are read through `fs.readFile`.
+- **Browser (dev):** IndexedDB backend; downloads instead of save dialogs; `<input type=file>` picker.
+
+## Testing
+- Unit (Vitest, node env, `fake-indexeddb`): `src/**/*.test.ts`. Covers GP round trip, storage (crash, corruption, recovery, versions, migration), backups, audio pipeline (tempo, grid, cleanup, fretting, durations, triplets, overtones, loudness gate, D-standard / 432 setup), tuner pitch detection.
+- Browser e2e and emulator recipes: see [DEVELOPMENT.md](DEVELOPMENT.md) and the skills in `.claude/skills/`.

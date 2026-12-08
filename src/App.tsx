@@ -1,0 +1,28 @@
+import { useEffect } from 'react'
+import { useApp } from './app/store'
+import { Library } from './app/Library'
+import { SongView } from './app/SongView'
+import { DialogHost } from './components/Dialogs'
+import { AudioImport } from './app/AudioImport'
+
+export default function App() {
+  const { view, loaded, refresh } = useApp()
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
+  return (
+    <div className="app">
+      <div className="topbar">
+        <span className="brand">TabsVault</span>
+        <span className="muted">your tabs, stored and ready to practice</span>
+      </div>
+      {!loaded ? <div className="empty">Opening vault…</div>
+        : view.name === 'library' ? <Library />
+        : view.name === 'audio' ? <AudioImport />
+        : <SongView key={view.id} id={view.id} />}
+      <DialogHost />
+    </div>
+  )
+}
