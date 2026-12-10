@@ -151,14 +151,19 @@ function toneDb(pcm: Float32Array, sr: number, from: number, to: number, hz: num
   return 20 * Math.log10(Math.sqrt(re * re + im * im) / n + 1e-12)
 }
 
-/** True when the attack at `t0` clearly added energy at `midi` (≥ 6 dB vs just before it). */
-function attackAddedAt(pcm: Float32Array, sr: number, t0: number, a4: number, midi: number): boolean {
+/** dB the attack at `t0` added at `midi` (after vs just before); Infinity at the edges. */
+function attackGain(pcm: Float32Array, sr: number, t0: number, a4: number, midi: number): number {
   const hz = a4 * Math.pow(2, (midi - 69) / 12)
   const len = Math.max(Math.round(0.08 * sr), Math.ceil((4 * sr) / hz))
   const before = Math.floor((t0 - 0.005) * sr) - len, after = Math.floor((t0 + 0.02) * sr)
-  if (before < 0 || after + len > pcm.length) return true
+  if (before < 0 || after + len > pcm.length) return Infinity
   const peak = (from: number) => Math.max(...[-30, 0, 30].map((c) => toneDb(pcm, sr, from, from + len, hz * Math.pow(2, c / 1200))))
-  return peak(after) - peak(before) >= 6
+  return peak(after) - peak(before)
+}
+
+/** True when the attack at `t0` clearly added energy at `midi` (≥ 6 dB vs just before it). */
+function attackAddedAt(pcm: Float32Array, sr: number, t0: number, a4: number, midi: number): boolean {
+  return attackGain(pcm, sr, t0, a4, midi) >= 6
 }
 
 /**
@@ -196,6 +201,11 @@ function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4
     if (n.pitch - 12 >= minPitch && Math.min(...near.map((p) => n.pitch - p)) >= 7 &&
         Math.min(...near.map((p) => Math.abs(n.pitch - 12 - p))) <= 5 &&
         isOctaveTooHigh(pcm, sr, n.start, n.start + n.duration, hz)) { n.pitch -= 12; continue }
+    // an open string read under a note an octave up (take 11: C3 on F7 read as C2, with the open
+    // G string's G3 ringing in sympathy making both repeat at C2's period). The C2 string itself
+    // is silent: no fundamental, and only its even harmonics (= C3's own) sound. Real open-string
+    // notes in takes 1–11 keep 3f within 5 dB of 4f; this one was 13 dB under, 5f 26 dB under.
+    if (opens.has(n.pitch) && n.pitch + 12 <= maxPitch && onlyEvenHarmonics(pcm, sr, n.start, n.start + n.duration, hz)) { n.pitch += 12; continue }
     // read an octave too low: leaps down away from both neighbours, fits an octave up,
     // and lacks the 3rd harmonic every real note at this pitch has (3 × f)
     if (n.pitch + 12 <= maxPitch && Math.min(...near.map((p) => p - n.pitch)) >= 7 &&
@@ -203,6 +213,15 @@ function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4
         isOctaveTooLow(pcm, sr, n.start, n.start + n.duration, hz)) n.pitch += 12
   }
   return notes
+}
+
+/** True when a note read at `hz` sounds only its even harmonics: it is the note an octave up. */
+function onlyEvenHarmonics(pcm: Float32Array, sr: number, t0: number, t1: number, hz: number): boolean {
+  const from = Math.floor((t0 + 0.03) * sr), to = Math.min(pcm.length, Math.floor(Math.min(t1, t0 + 0.4) * sr))
+  if (to - from < (4 * sr) / hz) return false
+  const peak = (f: number) => Math.max(...[-40, -20, 0, 20, 40].map((c) => toneDb(pcm, sr, from, to, f * Math.pow(2, c / 1200))))
+  const [h1, h2, h3, h4, h5] = [1, 2, 3, 4, 5].map((k) => peak(hz * k))
+  return h1 < h2 - 30 && h3 < h4 - 8 && h5 < h4 - 15
 }
 
 /** True when a reading of `hz` is really the note an octave up: no energy at 3 × hz. */
@@ -321,6 +340,7 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
 
     // 3. Split where the pitch moves to a new, stable note (legato: hammer-on, pull-off, slide).
     let segStart = 0
+    const prevPitch = [...notes].reverse().find((x) => x.pitched)?.pitch
     const flush = (from: number, to: number, t0: number, t1: number) => {
       const head = readings.slice(from, Math.min(to, from + 8)).map((r) => r.m)
       let pitch = Math.round(median(head))
@@ -330,6 +350,22 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
       // attack added: a plucked note jumps in energy at its own pitch.
       const p1 = Math.round(median(readings.slice(from, Math.min(to, from + 8)).map((r) => r.m1)))
       if (opens.has(pitch) && p1 - pitch >= 7 && p1 <= o.maxPitch && attackAddedAt(pcm, sr, t0, a4, p1) && !attackAddedAt(pcm, sr, t0, a4, pitch)) pitch = p1
+      // Both readings on an open string the attack did not add to: the new note and a held
+      // string's overtone repeat together at that string's period (take 10: A2 over D2's D3 →
+      // D1's period, with a D1 hum underneath). The note is the harmonic of it the attack added.
+      // Only when the note before is itself a harmonic of that open string (its overtones are
+      // what the new note mixes with): a real open-string pluck after C2 (riff 1's G0) is kept.
+      else if (from === 0 && opens.has(pitch) && prevPitch !== undefined && [12, 19, 24].includes(prevPitch - pitch) &&
+          !attackAddedAt(pcm, sr, t0, a4, pitch) && attackGain(pcm, sr, t0, a4, pitch + 12) < 6) {
+        let best = { p: pitch, gain: 12 }
+        for (const k of [12, 19, 24, 28, 31]) {
+          const p = pitch + k
+          if (p > o.maxPitch) break
+          const gain = attackGain(pcm, sr, t0, a4, p)
+          if (gain > best.gain) best = { p, gain }
+        }
+        pitch = best.p
+      }
       // the plain reading moved (a harmonic settling onto the fundamental) but the note did not:
       // one note, not a legato pair (take 7: A1 heard as A1 + A1 0.1 s apart)
       const last = notes[notes.length - 1]
@@ -433,6 +469,28 @@ function findCrossStringPlucks(notes: DetectedNote[], pcm: Float32Array, sr: num
       if (rise > best.rise) best = { p, rise, level: after }
     }
     return { ...best, prominent: best.level >= top - 12 || best.rise >= 20 }
+  }
+  /**
+   * Precise start of pitch p near t: its fundamental and 2nd harmonic measured over a short
+   * window (25 ms, at least two periods) every 5 ms; the note starts where that level first
+   * comes within 6 dB of its peak (the 93 ms spectra only place it within ~50 ms).
+   */
+  const startOf = (t: number, p: number) => {
+    const hz = hzOf(p), len = Math.round(Math.max(0.025, 2 / hz) * sr)
+    const lv: { u: number; db: number }[] = []
+    for (let u = t - 0.08; u <= t + 0.06; u += 0.005) {
+      const a = Math.floor(u * sr)
+      if (a < 0 || a + len > pcm.length) continue
+      lv.push({ u, db: Math.max(toneDb(pcm, sr, a, a + len, hz), toneDb(pcm, sr, a, a + len, 2 * hz)) })
+    }
+    if (!lv.length) return t
+    const top = Math.max(...lv.map((x) => x.db))
+    // the quietest point before the peak, then the first frame back within 6 dB of the peak
+    const iTop = lv.findIndex((x) => x.db === top)
+    let iLow = 0
+    for (let i = 0; i <= iTop; i++) if (lv[i].db <= lv[iLow].db) iLow = i
+    const hit = lv.slice(iLow, iTop + 1).find((x) => x.db >= top - 6)
+    return hit ? hit.u + len / sr / 2 : t
   }
   /** rise (dB) of pitch p's harmonics at time t */
   const riseOf = (t: number, p: number) => {
@@ -541,12 +599,14 @@ function findCrossStringPlucks(notes: DetectedNote[], pcm: Float32Array, sr: num
         }
         // the rise peaks ~20 ms before the pluck (the Hann-weighted "after" window then holds
         // most of the new note); take 9's A2: peak 2.68 s, pluck 2.70 s
-        const onset = tb + PEAK_LEAD
-        const p = refine(onset, r.p)
-        const q = p !== cur.pitch && Math.abs(p - cur.pitch) !== 12 ? plucked(onset, p, cur.pitch) : null
+        const onset0 = tb + PEAK_LEAD
+        const p = refine(onset0, r.p)
+        const q = p !== cur.pitch && Math.abs(p - cur.pitch) !== 12 ? plucked(onset0, p, cur.pitch) : null
         // a bass line changes string by an octave or less; a far-off pitch is a touched
         // harmonic or fret noise (take 1's galop: G#1 → A#3)
         if (q !== null && Math.abs(q - cur.pitch) !== 12 && Math.abs(q - cur.pitch) <= 12 && (nextPitch === undefined || Math.abs(q - nextPitch) <= 12)) {
+          // the exact start, from the new note's own short-window level, kept inside the note
+          const onset = Math.min(end - 0.05, Math.max(cur.start + 0.05, startOf(onset0, q)))
           out.push({ ...cur, duration: onset - cur.start })
           cur = { ...cur, pitch: q, start: onset, duration: end - onset, legato: false, rise: rb }
           t = tb + 0.1

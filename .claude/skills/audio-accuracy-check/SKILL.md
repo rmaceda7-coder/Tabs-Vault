@@ -53,6 +53,9 @@ Round 9 (2026-12-10):
 - BR7 (riff 2 twice, ~130 then ~140, click off): 72/72, 0 extra, 7th position throughout. `tempoTakes.test.ts` asserts markings at bars [1, 9] (129, 147) and at least 70/72 on the beat (two A2s were played a 16th late).
 - BR8 (riff 1 ×4, steady 132): 32/32, 0 extra.
 - BR9 (riff 2, steady 135, notes plucked over a still-ringing string): 36/36, 0 extra, 36/36 on the beat (round 10, `findCrossStringPlucks`).
+- BR10 (riff 2, 134, held last F2): 36/36, 0 extra, 36/36 on the beat (round 11: common-period D1 reading, 8th-grid bias).
+- Recording11 (riff 2, 139): 36/36, 0 extra, 36/36 on the beat (round 12: open-string reading with only even harmonics → octave up).
+- Recording12 (riff 2 + held open G): 37/37, 0 extra. Recording13 (riff 1 ×4): 32/32, 0 extra (round 13; Step 3 checkpoint passed).
 Also run the take on the **Android emulator** (upload from /sdcard/Download): the creator asked for this on every change.
 
 Fast check without the browser: `npx vitest run src/audio/realTakes.test.ts --reporter=verbose` scores the waveform detector on every `.test-audio/<name>.wav` that has a `<name>.json` (`{ a4, notes, from?, to? }`). Env `RISE=<dB>` tries another attack threshold, and `SPLIT=0` turns legato splitting off.

@@ -10,7 +10,8 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 | Document | What's in it |
 |---|---|
-| [docs/HANDOFF.md](docs/HANDOFF.md) | **Start here.** Current status, decisions, gotchas, what's waiting for testing, next steps |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | **For players:** install, library, practice, Audio → tab, backups, troubleshooting |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | **Start here (developers).** Current status, decisions, gotchas, what's waiting for testing, next steps |
 | [ROADMAP.md](ROADMAP.md) | Step-by-step plan (ordered by technical impact) with per-step status and feedback |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, data formats, storage, player and the audio → tab pipeline |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Environment, commands, native builds, testing (unit, browser, emulator, audio accuracy) |
@@ -23,7 +24,8 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 | 0 | Library (bands, tags, search), song viewer/player, practice controls, Guitar Pro / MusicXML import, `.gp` export | **Done** |
 | 1 | Tauri app for Windows (MSI / setup.exe) and Android (APK) | **Done** |
 | 2 | File storage with crash safety and version history, `.tabsvault` backup / restore | **Done** |
-| 3 | **Audio → tab**: record or upload one guitar/bass part, with input check, tuner, custom tunings and reference pitch (e.g. A = 432 Hz) | **Done** (awaiting real-instrument re-test) |
+| 3 | **Audio → tab**: record or upload one guitar/bass part, with input check, tuner, custom tunings and reference pitch (e.g. A = 432 Hz) | **Done**: the creator's real bass takes come out note-exact |
+| 3b | Automatic tempo, with tempo changes written into the tab | **Done** |
 | 4–5 | Note-by-note tab editor (keyboard + touch), techniques, undo/redo | Next |
 | 6 | Photo → tab (Claude vision) and paste-ASCII-tab import | Planned |
 | 7–9 | Sharing with bandmates, chord boxes and polish, signed release | Planned |
@@ -51,12 +53,15 @@ npm run build      # production build in dist/
 
 Library → **🎙 Audio → tab**. Pick the instrument and tuning (presets include D standard; **+ Custom tuning…** for anything else), the **reference pitch** your instrument is tuned to (e.g. A = 432 Hz), the key, whether it is single notes or chords, the time signature and the shortest note. Before recording, **Check input level and tuning** shows a level meter (aim for the green zone) and a tuner that confirms the app hears your open strings in tune. Then:
 
-- **Record**: set the tempo, get a count-in and a click (use headphones so the click is not recorded). Because recording and click share one clock, the rhythm grid is known exactly.
+- **Record**: set the tempo, get a count-in and a click (use headphones so the click is not recorded), or turn the click off and play freely after the count-in. The tempo then comes from your playing.
 - **Upload**: WAV, MP3, M4A, OGG or FLAC of the part on its own. Tempo and the first beat are detected; use **½× / 2×** if the tempo came out at half or double speed.
 
-Then adjust **Sensitivity** (fewer or more notes), nudge the **Beat grid ◀ ▶** if every note is one step early or late, compare **Original audio** with the **Tab**, and **Save to library**.
+Then adjust **Sensitivity** (fewer or more notes), nudge the **Beat grid ◀ ▶** if every note is one step early or late, compare **Original audio** with the **Tab**, and **Save to library**. Saving asks for a name, prefilled with a free one ("Recording 1", "Recording 2"…). The full walkthrough is in the [user guide](docs/USER_GUIDE.md).
 
-How it works: Spotify's Basic Pitch model (runs offline, in a background thread) detects notes; quiet notes on hum or hiss are dropped by a loudness gate; notes are snapped to the beat grid and given strings and frets by a best-path search that keeps the hand in position. The pure parts live in `src/audio/` (`notes.ts`, `fretting.ts`, `toTex.ts`, `loudness.ts`) and are unit-tested.
+How it works:
+- **Bass, single notes:** a waveform detector finds attacks and reads each note's period. It also catches notes plucked while another string still rings, from their rising harmonics.
+- **Everything else:** Spotify's Basic Pitch model (offline, in a background thread).
+- **Then for both:** beat tracking follows the tempo through the take (tempo changes become tempo markings). Notes are snapped to the grid and given strings and frets by a best-path search that keeps the hand in position. The pure parts live in `src/audio/` (`notes.ts`, `fretting.ts`, `toTex.ts`, `loudness.ts`) and are unit-tested.
 
 ## Storage and backups
 

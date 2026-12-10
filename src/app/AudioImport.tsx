@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type * as alphaTab from '@coderline/alphatab'
 import { useApp } from './store'
 import { ask } from '../components/Dialogs'
+import { uniqueTitle } from '../core/io/titles'
 import { TabViewer } from '../components/TabViewer'
 import { InputCheck } from '../components/InputCheck'
 import { TuningEditor } from '../components/TuningEditor'
@@ -79,7 +80,7 @@ function loadSetup(): SavedSetup {
 type Phase = { name: 'setup' } | { name: 'countIn'; beat: number } | { name: 'recording' } | { name: 'analyzing'; progress: number } | { name: 'result' }
 
 export function AudioImport() {
-  const { go, bands, refresh } = useApp()
+  const { go, bands, refresh, songs } = useApp()
   const [title, setTitle] = useState('')
   // the title last taken from a file name: a new file replaces it, a typed title is kept
   const autoTitle = useRef('')
@@ -396,6 +397,16 @@ export function AudioImport() {
 
   async function save() {
     if (!built) return
+    // Every recording used to land in the library as "Untitled". Ask for a name, prefilled with
+    // a free one; pressing Save on the suggestion (or clearing it) keeps the numbered default,
+    // and a name already in the library gets the next number. Cancel does not save.
+    const titles = songs.map((x) => x.title)
+    const suggested = uniqueTitle(title, titles)
+    const entered = await ask.prompt('Name this tab for your library', suggested, 'Save')
+    if (entered === null) return
+    const name = entered.trim() ? uniqueTitle(entered, titles) : suggested
+    built.score.title = name
+    setTitle(name)
     const tags = ['from audio', ...(a4 !== 440 ? [`A=${a4}`] : [])]
     const notes = `Transcribed from audio. Tuning: ${tuning} (${describeTuning(tunings[tuning])}), reference A4 = ${a4} Hz.`
     const id = await addScoreToLibrary(built.score, bandId || null, { tags, notes })

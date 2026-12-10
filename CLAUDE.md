@@ -10,7 +10,7 @@ Windows + Android app (React + TypeScript + Vite, wrapped by Tauri v2) to store,
 - Verify for real: `npm test`, exercise the UI in the browser (Playwright MCP), and test on the Android emulator for platform work. Report measured results, not assumptions.
 - Write files that contain backslashes (alphaTex, Windows paths, regex) with Write/Edit, never with shell heredocs.
 - Do not commit or push unless asked. Never commit `builds/`, `.test-audio/`, keystores or secrets.
-- Keep docs current at the end of a session (skill `session-handoff`).
+- Keep docs current at the end of a session (skill `session-handoff`), including the player-facing `docs/USER_GUIDE.md`.
 - Creator signature: README credits the creator; contact details live in `AUTHORS.md` only.
 
 ## Agents (`.claude/agents/`) and skills (`.claude/skills/`)

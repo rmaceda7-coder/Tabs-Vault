@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-10, session 2 (audio rounds 2–8, Step 3b tempo map built, round 9 on takes 7–8; Step 4 not started).
+Last updated: 2026-12-10, session 2 (audio rounds 2–13, Step 3b tempo map, Step 3 checkpoint passed, library naming, user guide; Step 4 started).
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -31,16 +31,16 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 0 | Web core: library, viewer/player, practice controls, GP/MusicXML import, `.gp` export | ✅ done |
 | 1 | Native shell: Tauri for Windows (MSI + NSIS) and Android (APK) | ✅ done, tested by user on PC + phone |
 | 2 | File storage, crash safety, history, migration, `.tabsvault` backup/restore | ✅ done, tested by user |
-| 3 | Audio → tab (record / upload) | ✅ built; **round 8: every real take exact, played tempo followed, awaiting re-test** |
-| 3b | Automatic tempo + tempo changes (tempo map) | ✅ built; **round 9: creator takes 7–8 exact (129 → 147 at bar 9), awaiting re-test** |
-| 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ⏳ next |
+| 3 | Audio → tab (record / upload) | ✅ **checkpoint passed** (2026-12-10): "great advance"; takes 1–13 note-exact |
+| 3b | Automatic tempo + tempo changes (tempo map) | ✅ done (take 7: 129 → 147 at bar 9) |
+| 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ⏳ in progress |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ⬜ |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
 | 9 | Release: signed Windows installer + signed Android APK, beta round | ⬜ |
 
-**Test suite:** 79 unit tests (Vitest), all passing (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
+**Test suite:** all unit tests (Vitest) pass (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
 
 ### User feedback log (chronological)
 1. Step 1: speed slider moved the whole toolbar (label width changed), so the slider labels are now fixed width. A **volume** slider was added.
@@ -189,6 +189,49 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
     - Takes 1–8 and the synthetic takes are unchanged. 84 tests pass.
   - Verified in Node, a browser upload (the tab equals `basstabs9.txt` bar for bar) and an Android emulator upload ("Tempo 135 (detected)", 36 notes · 8 bars).
   - Installers rebuilt 16:22.
+- Round 11 (2026-12-10 16:29): `BassRecording10.wav` + `basstabs10.txt`: riff 2, last F2 held with vibrato. The creator reported it "not totally accurate on the desktop app".
+  - First result: 34/36.
+    - The A2 after the second D2 was read as D1, and the following D3 was missing.
+    - 33/36 on the beat.
+  - Causes:
+    1. The held D2's overtone D3 (147 Hz) plus the new A2 (110 Hz) repeat together at D1's period (36.7 Hz). Both YIN readings said D1, and a steady −57 dB D1 hum sat under the whole take. The attack added nothing at D1 or D2 (its octave), and +17 dB at A2.
+    2. The cross-string check then rejected the D3 as more than an octave from the wrong "D1".
+  - Fixes:
+    1. `monoDetect` flush, a common-period reading: both readings on an open string the attack did not add to, its octave not added either (< 6 dB), and the previous note a harmonic of that string (+12 / +19 / +24). Then the note is the harmonic of the open string (+12 … +31) that the attack added most (> 12 dB). Riff 1's real open G after C2 is untouched: the previous note is not a harmonic of G1, and G2 rises.
+    2. `findCrossStringPlucks` times split onsets from the new note's own short-window level (25 ms, f and 2f): the first point within 6 dB of its peak.
+    3. `notes.quantize`: a note within 0.12 of a 16th of half-way between an off-8th 16th and an 8th position takes the 8th, unless another note sits there. Takes 9 and 10 each had a note 15 ms from half-way, where 20 ms of onset error flipped it. Real 16ths (galops) sit on their position.
+  - Two broader attempts were tried and reverted because takes 1–8 regressed:
+    - re-pitching any attack whose fundamental did not rise
+    - the harmonic rule without the previous-note and octave conditions
+  - Results:
+    - BR10: 36/36, 0 extra, 36/36 on the beat, steady 134. The held F2 rings to the end.
+    - BR9: 36/36 on the beat.
+    - Takes 1–8 and the synthetic takes are unchanged (the synthetic takes 36/36 on the beat).
+    - 86 tests pass.
+  - Creator's re-test with the 16:42 build: "way more accurate than before". Another riff was "totally nailed" (no file).
+- Round 12 (2026-12-10 16:50): `Recording11.wav` + `basstabs11.txt`: riff 2 again. Only the 13th note was wrong in the app.
+  - Cause: the 13th note, C3 on F7, was read as C2 (the open C string). The open G string rang in sympathy (its 4th harmonic, G3), so C3 + G3 repeat at C2's period. The C2 string itself was silent: fundamental −88 dB, 44 dB under C3.
+  - Fix: `fixOctaveLeaps` gets `onlyEvenHarmonics`. A note read on an open string moves up an octave when its fundamental is ≥ 30 dB under 2f, 3f ≥ 8 dB under 4f, and 5f ≥ 15 dB under 4f. Measured on every open-string reading in takes 1–11:
+    - real ones (riff 1's G1, C2, F2): 3f − 4f between −5 and +21 dB
+    - the misread: −13 dB, with 5f 26 dB under
+  - Result:
+    - Recording11: 36/36, 0 extra, 36/36 on the beat, 139 in Node and 140 on the emulator (asserted).
+    - All other takes are unchanged. 88 tests pass.
+  - Verified in Node, a browser upload (the tab equals `basstabs11.txt`) and an Android emulator upload ("Recording11", 36 notes · 9 bars, bar 3: 7 9 9 7).
+  - Installers rebuilt 16:59.
+- Round 13 (2026-12-10 17:03): the creator's verdict: "now we have a great advance". Two takes:
+  - `Recording12` + `basstabs12.txt`: riff 2, then an open G held with vibrato. Result 37/37, 0 extra.
+  - `Recording13` + `basstabs13.txt`: riff 1 ×4. Result 32/32, 0 extra, galop 21 notes.
+  - No code change was needed. The bass transmitter's battery died, so further riffs come later.
+  - **Step 3 checkpoint passed.**
+- Library naming (requested 2026-12-10): "all recordings have same name".
+  - **Save to library** now asks "Name this tab for your library", prefilled with a free name (`core/io/titles.ts` `uniqueTitle`):
+    - the title, or the file name, if free
+    - a taken name gets the next number ("Riff 2")
+    - no title (or "Untitled") becomes "Recording 1", "Recording 2"…
+  - Pressing Save on the suggestion, or clearing it, keeps the default. Cancel does not save.
+  - Verified in the browser: two untitled saves became "Recording 1" and "Recording 2"; a typed "Riff two in D" was kept.
+- **User guide** written: `docs/USER_GUIDE.md` (install, library, practice, Audio → tab, saving, tips, backups, troubleshooting). Keep it current with every user-facing change.
 
 ## 3. What was implemented (by area)
 
@@ -263,7 +306,7 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-1. **Audio re-test with the user** (§2, round 2). Tune defaults from their WAVs. Add custom tunings to `.tabsvault` backups.
+1. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`). Add custom tunings to `.tabsvault` backups.
 2. **Step 4: editor engine** (agent `tab-editor-engineer`):
    - cursor (track → bar → beat → string)
    - command objects with undo/redo

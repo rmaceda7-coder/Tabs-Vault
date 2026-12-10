@@ -19,6 +19,7 @@ description: End-of-session (or end-of-step) checklist for TabsVault. Update HAN
    - recommended next steps
 3. **ROADMAP.md:** step markers and "Done:" / checkpoint bullets.
 4. **README.md:** feature status table, usage of new features, project layout.
+   **docs/USER_GUIDE.md:** every user-facing change (new controls, changed behaviour, new troubleshooting).
 5. **docs/ARCHITECTURE.md:** check every path with Glob; update the source map, data formats and pipelines.
 6. **docs/DEVELOPMENT.md:** new tools, versions, commands, test recipes.
 7. **AUTHORS.md:** third-party credits for any new dependency or model; repository URL https://github.com/rmaceda7-coder/Tabs-Vault.

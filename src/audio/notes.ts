@@ -228,8 +228,17 @@ export const OVERTONE_RATIO = 0.6
 export function quantize(notes: RawNote[], g: GridOptions): GridEvent[] {
   const slotSec = 60 / g.bpm / g.slotsPerBeat
   const bySlot = new Map<number, { pitches: Set<number>; amp: Map<number, number>; ends: number[]; loudest: RawNote }>()
+  const plain = new Set(notes.map((n) => Math.max(0, Math.round((n.start - g.origin) / slotSec))))
   for (const n of notes) {
-    const slot = Math.max(0, Math.round((n.start - g.origin) / slotSec))
+    const x = (n.start - g.origin) / slotSec
+    let slot = Math.max(0, Math.round(x))
+    // A note almost exactly between a 16th and an 8th position reads as the simpler rhythm, as
+    // a player writes it (take 9's A2 and take 10's D3 sat within 15 ms of half-way; 20 ms of
+    // onset error flipped them). Real 16ths (a galop) sit on their own position.
+    if (g.slotsPerBeat % 2 === 0 && slot % 2 === 1) {
+      const even = x < slot ? slot - 1 : slot + 1
+      if (Math.abs(x - even) < 0.62 && !plain.has(even)) slot = even
+    }
     const endSlot = Math.max(slot + 1, Math.round((n.start + n.duration - g.origin) / slotSec))
     const e = bySlot.get(slot) ?? { pitches: new Set<number>(), amp: new Map<number, number>(), ends: [], loudest: n }
     e.pitches.add(n.pitch)

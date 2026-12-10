@@ -70,6 +70,10 @@ const takes = [
   { name: 'BassRecording7', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 twice, ~130 then ~140, no click (basstabs6.txt)
   { name: 'BassRecording8', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 1 x4 (basstabs7.txt)
   { name: 'BassRecording9', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 (basstabs9.txt)
+  { name: 'BassRecording10', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2, last F2 held with vibrato (basstabs10.txt)
+  { name: 'Recording11', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 again; app missed the 13th note (basstabs11.txt)
+  { name: 'Recording12', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 + open G held (basstabs12.txt)
+  { name: 'Recording13', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 1 x4 (basstabs13.txt)
   { name: 'dstd-bass-C-432-132bpm', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 1, maxExtra: 0 },
   { name: 'bass-line-100bpm', tuning: 'Bass 4 Standard (E)', minMatch: 1, maxExtra: 0.06 },
 ]

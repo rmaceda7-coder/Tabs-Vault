@@ -26,7 +26,7 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
 - **Checkpoint:** songs survive an app reinstall when restored from a backup file.
 - Done: file vault with atomic writes and recovery (`library.json.bak`, orphaned song files), 10 versions per song with a **History** button to restore one, automatic migration from browser storage (Windows and Android verified), **Backup** menu to back up everything, export one band, or restore with keep mine / replace / keep both. Verified uninstall → reinstall → restore on Android.
 
-## ✅ Step 3: Audio → tab (record or upload an isolated instrument), awaiting your checkpoint
+## ✅ Step 3: Audio → tab (record or upload an isolated instrument). Checkpoint passed 2026-12-10
 **Why here:** requested as the first improvement. It is also the riskiest unknown, since recognition accuracy can only be judged on your real playing, so it gets tested early.
 - **Input:** record in the app (PC mic or audio interface, phone mic) with an optional metronome click and count-in, or upload a file (wav/mp3/m4a/ogg/flac).
 - **Setup before analysis:** instrument and tuning (guitar or bass, any of the presets), tempo and time signature, and whether the part is single notes (riff or bass line) or has chords.
@@ -73,7 +73,7 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - All 6 of your takes now come out complete.
   - On Android, an uploaded file no longer becomes a song called "39".
 
-## ✅ Step 3b: Automatic tempo and tempo changes (built 2026-12-10, tested on your takes 7–8, awaiting your re-test)
+## ✅ Step 3b: Automatic tempo and tempo changes (done 2026-12-10)
 **Why:** "sometimes the tempo can be different due to song dynamics". One tempo per take is not enough for real songs or free playing.
 - Beat tracking through the whole take; the tab rhythm follows the beat even when the tempo moves.
 - Real tempo changes (sections, speed-ups) are written into the tab as tempo markings at the bar where they happen. Small human drift stays as one tempo.
@@ -91,9 +91,21 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - Awaiting the creator's re-test with the 13:21 build.
 - Round 10 (`BassRecording9`, riff 2, 135):
   - Notes plucked on another string while the previous one still rings (hand held in position) are now found from the spectrum (new harmonics rising), not only from loudness.
-  - Result: 36/36, every note on the beat. Awaiting re-test with the 16:22 build.
+  - Result: 36/36, every note on the beat.
+- Re-test (16:42 build): "way more accurate than before", and another riff was nailed.
+- Round 13 (`Recording12`, `Recording13`): both note-exact. Creator: "now we have a great advance". **Checkpoint passed.**
+- Saving a transcription asks for a name, prefilled with a free one ("Recording 1", "Recording 2"…). User guide written (`docs/USER_GUIDE.md`).
+- Round 12 (`Recording11`): the one missing note was a C3 read as the open C2 (a sympathetic G3 made them repeat together). Notes read on an open string that sound only even harmonics now move up an octave. Result: 36/36. Awaiting re-test with the 16:22 build.
+- Round 11 (`BassRecording10`, riff 2 with a held last note):
+  - An A2 plucked over a held D2 was read as D1 (both strings repeat at D1's period), and the D3 after it was lost.
+  - Fixed, and notes half-way between a 16th and an 8th now read as the simpler rhythm.
+  - Result: 36/36, every note on the beat.
+- Re-test (16:42 build): "way more accurate than before", and another riff was nailed.
+- Round 13 (`Recording12`, `Recording13`): both note-exact. Creator: "now we have a great advance". **Checkpoint passed.**
+- Saving a transcription asks for a name, prefilled with a free one ("Recording 1", "Recording 2"…). User guide written (`docs/USER_GUIDE.md`).
+- Round 12 (`Recording11`): the one missing note was a C3 read as the open C2 (a sympathetic G3 made them repeat together). Notes read on an open string that sound only even harmonics now move up an octave. Result: 36/36.
 
-## ⬜ Step 4: Editor engine (the core of the app)
+## ⏳ Step 4: Editor engine (the core of the app), in progress
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.
 - Editing model over alphaTab's Score: a cursor (track → bar → beat → string), commands and an undo/redo stack.
 - Commands: set or clear a fret, change duration (whole → 64th), dotted notes, triplets, rests, insert or delete beats and bars, copy/paste bars, change time signature and tempo.

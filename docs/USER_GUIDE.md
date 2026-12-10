@@ -1,0 +1,186 @@
+# TabsVault user guide
+
+TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing into a tab. It runs on Windows and Android.
+
+This guide covers what the app does today. The note-by-note tab editor and photo import are still to come (see [What's coming](#whats-coming)).
+
+**Contents**
+1. [Install](#1-install)
+2. [The library](#2-the-library)
+3. [Practising a song](#3-practising-a-song)
+4. [Audio → tab: turn your playing into a tab](#4-audio--tab-turn-your-playing-into-a-tab)
+5. [Backups and where your songs live](#5-backups-and-where-your-songs-live)
+6. [Troubleshooting](#6-troubleshooting)
+7. [What's coming](#whats-coming)
+
+---
+
+## 1. Install
+
+**Windows**
+1. Close TabsVault if it is open.
+2. Run `TabsVault_<version>_x64-setup.exe` (or the `.msi`).
+3. Windows SmartScreen may warn that the app is unrecognised (it is not signed yet). Choose **More info → Run anyway**.
+
+Updating keeps your songs: install the new version over the old one.
+
+**Android**
+1. Copy `TabsVault_<version>_android-arm64-debug.apk` to the phone and open it.
+2. Allow **Install unknown apps** for the app you opened it with (Files, Chrome…) when Android asks.
+3. The first time you record, allow microphone access (**While using the app**).
+
+Installing a new APK over the old one keeps your songs. Uninstalling the app deletes them, so make a [backup](#5-backups-and-where-your-songs-live) first.
+
+---
+
+## 2. The library
+
+The library is the first screen. It lists every song as a card with its band, tempo, tags and tracks (for example *Bass · 4str*).
+
+- **Bands** (left, or at the top on a phone): pick a band to see only its songs. **+ Add band** creates one. Deleting a band keeps its songs, under **No band**.
+- **Search** finds songs by title, band or tag.
+- **All instruments / Guitar / Bass** shows only songs with that kind of track.
+- **+ New song** creates an empty song. Give it a title, band, tempo, number of bars and one or more tracks with their tunings (standard, drop, D standard, or your own custom tuning).
+- **Import file** adds Guitar Pro 3–8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`) or Capella (`.capx`) files, or restores a TabsVault backup (`.tabsvault`). You can pick several files at once.
+- **🎙 Audio → tab** turns a recording into a tab ([section 4](#4-audio--tab-turn-your-playing-into-a-tab)).
+- **Backup** saves or restores your songs ([section 5](#5-backups-and-where-your-songs-live)).
+- An empty library offers **Add a demo song** so you can try playback straight away.
+
+---
+
+## 3. Practising a song
+
+Open a song from the library. The tab is shown with a cursor that follows the music.
+
+| Control | What it does |
+|---|---|
+| **▶ / Space** | Play or pause |
+| **■** | Stop and go back to the start |
+| Click a note | Start playing from there |
+| **Speed** | 25 % to 150 %. It applies when you let go of the slider |
+| **Volume** | Remembered for next time |
+| **Loop** | Drag across bars to select them, then turn on Loop to repeat them. **Clear selection** removes it |
+| **Metronome** / **Count-in** | Click along with the song, and a bar of clicks before it starts |
+| **Notation** | Shows standard notation above the tab |
+| **Page / Horizontal** | Page layout, or one long line that scrolls |
+| Tracks | Click a track name to show it. **S** solos it, **M** mutes it |
+| **Details** | Title, band, tags and notes |
+| **History** | Restores one of the last 10 saved versions of the song |
+| **Export .gp** | Saves the song as a Guitar Pro file (opens in Guitar Pro, TuxGuitar, MuseScore) |
+| **Delete** | Removes the song (its last version stays in history) |
+
+---
+
+## 4. Audio → tab: turn your playing into a tab
+
+Library → **🎙 Audio → tab**. Record or upload **one instrument playing on its own** (a bass line, a riff, a solo). The app finds the notes, the rhythm and the tempo, and writes a tab with strings and frets.
+
+### 4.1 Set up once
+
+These settings are remembered.
+
+- **Instrument and tuning**: for example *Bass 4 D Standard (D G C F)*. The open strings are shown underneath (low → high). **+ Custom tuning…** adds any tuning you use.
+- **Reference pitch (A4)**: the pitch your instrument is tuned to. Most instruments use **440 Hz**. If you tune to **432 Hz** (or another value), choose it here, or every note will be read wrong.
+- **Key**: sets the key signature shown in the notation.
+- **What is played**: *Single notes* for riffs, bass lines and solos (most accurate), or *Chords*.
+- **Time signature** and **Shortest note**: 16th notes for most music, or 8th-note triplets for shuffles.
+
+### 4.2 Check your input and tuning
+
+**🎚 Check input level and tuning** opens a level meter and a tuner.
+
+- **Input**: choose your interface or microphone. **Gain** raises a quiet signal.
+- Play your loudest notes and aim for the **green zone**. Red means too loud (distortion), grey means too quiet.
+- The tuner shows the note, how many cents it is off from your reference pitch, and which open string it matches. Tune your open strings until they read close to 0.
+
+### 4.3 Record
+
+1. Set **Tempo (bpm)** and the **Count-in** (0, 1 or 2 bars).
+2. **Metronome click while recording**:
+   - **On**: you hear a click (use headphones so the click is not recorded). The tab's bar lines follow the click, and if you drift a little from it the app follows your actual playing.
+   - **Off**: play freely after the count-in. The app works out the tempo from your playing, including speed-ups and slow sections.
+3. Press **● Record**, wait for the count-in, play, then stop.
+
+The first bar after the count-in is bar 1 of the tab, so start playing on the first beat after the count-in.
+
+### 4.4 Upload
+
+**Choose audio file** accepts WAV, MP3, M4A, AAC, OGG, Opus, FLAC or WebM, up to 10 minutes. The best results come from a clean or direct-input (DI) recording of the part alone. The tempo and the first beat are detected automatically.
+
+### 4.5 Read and adjust the result
+
+- **Original audio** and **▶❚❚ Tab** play the recording and the tab, so you can compare them.
+- **Sensitivity** (1–5, default 2): lower gives fewer notes (drops ghost notes), higher finds more (quiet or very fast notes). It updates instantly.
+- **Tempo**: the detected tempo. **½× / 2×** fixes a tempo detected at half or double speed. If the speed changes during the take, you see for example *Tempo 129 (detected) then bar 9: 147*. The tab then carries a tempo marking at that bar, and playback follows it. Typing a tempo yourself sets one fixed tempo for the whole tab.
+- **Beat grid ◀ ▶** moves every note one grid step earlier or later, if the whole tab looks shifted (for example with Bluetooth audio delay).
+- **⤓ WAV** saves the recording.
+- **Start over** discards this transcription (it asks first).
+
+### 4.6 Save
+
+**Save to library** asks for a name. It suggests a free one: the title you typed, or the file's name, or **Recording 1**, **Recording 2**… for recordings without a title.
+
+- Type a name and press **Save**, or just press **Save** to keep the suggestion.
+- A name already in your library gets the next number added (*My riff 2*).
+- **Cancel** goes back without saving.
+
+Saved transcriptions are tagged *from audio* (and *A=432* when you use another reference pitch), and their notes record the tuning used.
+
+### 4.7 Tips for the most accurate tab
+
+- **Tune first**, with the tuner in **Check input level and tuning**, and set the **reference pitch** you tuned to.
+- **One part only.** A full band mix confuses the note finder.
+- **A clean sound works best**: direct input, no heavy distortion or effects.
+- **Play steadily on the beat** after the count-in. Notes played very close to half-way between two grid positions are written as the simpler rhythm.
+- Letting strings ring, holding your hand in position, fast galops and held notes with vibrato are all handled. If a note still comes out wrong, the editor (coming next) will let you fix it.
+
+### 4.8 What the frets are based on
+
+The app picks strings and frets the way a player would. It keeps the hand in one position and avoids jumps, uses the low frets for low riffs, and stays in 5th–10th position when the riff sits there. Open strings are used when the hand is low on the neck.
+
+---
+
+## 5. Backups and where your songs live
+
+**Backup** in the library offers:
+
+- **Back up everything**: saves all songs and bands to one `.tabsvault` file.
+- **Export "*band*"**: saves only that band's songs.
+- **Restore / import a backup**: reads a `.tabsvault` file. When a song already exists, you choose to keep yours, replace yours (your old version goes to the song's history) or keep both (the imported one is marked *(imported)*).
+
+A `.tabsvault` file is a zip of Guitar Pro files plus a list of bands and song details, so your songs are never locked in.
+
+Your songs are stored as files:
+
+| App | Location |
+|---|---|
+| Windows | `%APPDATA%\com.rmaceda.tabsvault\vault` |
+| Android | the app's private storage (back up before uninstalling) |
+
+Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kept in its history.
+
+---
+
+## 6. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| Windows says the app is unrecognised | **More info → Run anyway** (the app is not code-signed yet) |
+| No sound in the recording / "silent take" message | Check **Input** and **Gain** in *Check input level and tuning*, and that the meter moves when you play |
+| Every note is a few semitones off | Set the **reference pitch** you tuned to (for example 432 Hz) and check the **tuning** |
+| Tempo is half or double | Use **½×** or **2×** next to the tempo |
+| The whole tab is one step early or late | **Beat grid ◀ ▶** |
+| Too many small extra notes | Lower the **Sensitivity** |
+| Missing quiet or very fast notes | Raise the **Sensitivity** |
+| The click is heard in the recording | Use headphones, or turn the click off and rely on the count-in |
+| Install over an old version fails | Close TabsVault first, then run the installer again |
+
+---
+
+## What's coming
+
+- **Tab editor**: change any note, fret or duration with the keyboard or by touch, with undo and redo. You can then correct a transcription by hand.
+- **Photo → tab**: turn a photo of a written tab or chord chart into an editable song.
+- **Sharing** with bandmates, chord boxes, and signed installers.
+
+TabsVault is created by Ramiro Maceda. See [AUTHORS.md](../AUTHORS.md).

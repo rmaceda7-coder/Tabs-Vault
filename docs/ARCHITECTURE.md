@@ -82,7 +82,8 @@ Transcriber.extract(sensitivity, range)   outputToNotesPoly(copies of the cache)
   bass + single notes → detectMonoNotes (monoDetect.ts): attacks on the band-limited loudness
     envelope (30 ms window), pitch = median of yinLowest readings, legato splits, splitReplucks
     (one-period envelope: galops) → findCrossStringPlucks (a note plucked on another string while the
-    previous one rings: harmonic-rise spectra, 93 ms FFT every 10 ms) → fixOctaveLeaps (2nd-harmonic reads) → dropStringNoise (open-string rings, touches, brushes)
+    previous one rings: harmonic-rise spectra, 93 ms FFT every 10 ms; a reading at an open string's period that
+    the attack did not add is the harmonic it did add) → fixOctaveLeaps (2nd-harmonic reads) → dropStringNoise (open-string rings, touches, brushes)
     → fillFromModel for unpitched attacks
   otherwise:
   → correctFundamentals (single notes only; fundamental.ts): YIN on the model input after each
@@ -100,7 +101,7 @@ timing:  recording → expected = findClickSync(take) (recorded click; clickSync
          upload    → estimateTempo (onset autocorrelation) + estimateGridOffset (first note = downbeat)
 buildTab()
   cleanupNotes   range, min amplitude/duration, merge re-detections, monophonic
-  quantize       grid slots, chord grouping, mono: loudest per slot, chords: overtone filter
+  quantize       grid slots (half-way between a 16th and an 8th reads as the 8th), chord grouping, mono: loudest per slot, chords: overtone filter
   assignFrets    Viterbi over (candidate, hand position h): 4-fret box (5 when h ≤ 3), position shifts
                  0.6 + 0.05/fret, crossings 0.1/string, small open-string and height costs (tuned on 2 of the creator's riffs)
   songToTex      bars, ties (single notes), dotted values, triplet groups, \ks, \ts, \clef F4 for bass
