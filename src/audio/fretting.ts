@@ -38,9 +38,12 @@ function staticCost(frets: Fretted[]): number {
   const fretted = frets.filter((f) => f.fret > 0).map((f) => f.fret)
   const avg = fretted.length ? fretted.reduce((a, b) => a + b, 0) / fretted.length : 0
   const span = fretted.length ? Math.max(...fretted) - Math.min(...fretted) : 0
-  // Higher up the neck costs a little; open strings are slightly preferred.
-  return avg * 0.12 + span * 0.4 + (frets.length - fretted.length) * -0.15
+  // Frets 0–5 are first position and cost nothing; higher up the neck costs a little.
+  // In chords, open strings are slightly preferred (they ring and free fingers).
+  const opens = frets.length > 1 ? frets.length - fretted.length : 0
+  return Math.max(0, avg - 5) * 0.12 + span * 0.4 + opens * -0.15
 }
+
 
 function candidatesFor(pitches: number[], o: FretOptions): Candidate[] {
   const maxStretch = o.maxStretch ?? 5
@@ -71,13 +74,30 @@ function candidatesFor(pitches: number[], o: FretOptions): Candidate[] {
   return results.sort((a, b) => a.cost - b.cost).slice(0, 60)
 }
 
+/** Average string index of all notes of a candidate (null if none). */
+function meanString(c: Candidate): number | null {
+  return c.frets.length ? c.frets.reduce((a, f) => a + f.string, 0) / c.frets.length : null
+}
+
+/*
+ * Movement cost between two consecutive events, tuned on the creator's own fingering
+ * (D-standard bass riff B1 C2 F2 C2 G1 G#1… played G4 G5 C5 G5 G0 G1…):
+ * - the hand covers a 4-fret box (index on 1 → pinky on 5 in first position), so moves
+ *   inside it are cheap; real position shifts cost more the further they go;
+ * - every string crossing costs a little: stepwise lines stay on one string;
+ * - an open string is a tiny bit dearer than a fretted note once the hand is placed
+ *   (and clearly dearer above first position); before anything is fretted, open wins.
+ */
 function moveCost(prev: Candidate, next: Candidate, lastHand: number | null): number {
   const from = prev.hand ?? lastHand
   const to = next.hand
-  if (from === null || to === null) return 0
+  const a = meanString(prev), b = meanString(next)
+  const crossing = a !== null && b !== null ? Math.abs(a - b) * 0.3 : 0
+  if (to === null) return crossing + (from === null ? -0.05 : from > 5 ? 0.4 : 0.05)
+  if (from === null) return crossing
   const d = Math.abs(to - from)
-  // Staying within a 4-fret box is free-ish; shifting costs more the further it goes.
-  return d <= 3 ? d * 0.15 : 0.45 + (d - 3) * 0.6
+  const shift = d <= 4 ? d * 0.1 : 0.4 + (d - 4) * 0.6
+  return shift + crossing
 }
 
 /**

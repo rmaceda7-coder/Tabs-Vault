@@ -1,0 +1,354 @@
+import type { RawNote } from './notes'
+
+/**
+ * Waveform note detector for single-note parts (bass lines, riffs).
+ *
+ * The pitch model is general-purpose and often misses or misreads low, clean bass
+ * notes (weak fundamentals, long sustains re-detected as new notes). A single
+ * vibrating string is much simpler: an attack is a jump in loudness, and the pitch
+ * is the waveform's period (YIN). This detector does exactly that:
+ *   1. attacks  = rises of the 10 ms loudness envelope,
+ *   2. pitch    = median YIN reading over the start of each note,
+ *   3. pitch changes inside a note (hammer-on, pull-off, slide) start a new note,
+ *   4. a note ends at the next attack or when it fades well below its peak.
+ * Attacks without a clear pitch can borrow one from the model (see `fillFromModel`).
+ */
+
+export interface MonoDetectOptions {
+  minPitch: number
+  maxPitch: number
+  /** reference pitch of the audio (the model input is already shifted to 440) */
+  a4?: number
+  /** rise (dB) within ~30 ms that counts as an attack */
+  riseDb?: number
+  /** ignore everything quieter than the loudest playing by more than this (dB) */
+  rangeDb?: number
+  /** frames (10 ms) to look back for the dip before an attack; default 3 */
+  lookback?: number
+  /** find fast re-plucks of the same pitch inside a note (galops); default true */
+  replucks?: boolean
+  /** dip-and-rise (dB) that counts as a re-pluck; default 4 */
+  repluckDb?: number
+  /** loudness window (s); default 1.1 periods of the lowest note */
+  envelopeSec?: number
+  /** split notes where the pitch moves (legato); default true */
+  split?: boolean
+}
+
+export interface DetectedNote extends RawNote {
+  /** false when no clear pitch was found (pitch is then NaN) */
+  pitched: boolean
+  /** true when the note began at a pitch change inside a sounding note (no new attack) */
+  legato?: boolean
+  /** size of the attack: dB rise of the envelope over ~30 ms */
+  rise?: number
+}
+
+const HOP_SEC = 0.01
+const MIN_GAP = 0.06
+
+const toDb = (x: number) => (x > 1e-9 ? 20 * Math.log10(x) : -120)
+
+/**
+ * Loudness every 10 ms, measured over the last `winSec` (trailing window). The window
+ * must be longer than one period of the lowest note: with 10 ms windows a G#1 (19 ms
+ * period) flickered ±5–7 dB frame to frame, which faked attacks and endings.
+ */
+function envelope(pcm: Float32Array, sr: number, winSec = 0.01) {
+  const hop = Math.round(HOP_SEC * sr)
+  const win = Math.max(hop, Math.round(winSec * sr))
+  const n = Math.floor(pcm.length / hop)
+  const db = new Float32Array(n)
+  for (let f = 0; f < n; f++) {
+    const to = (f + 1) * hop, from = Math.max(0, to - win)
+    let s = 0
+    for (let i = from; i < to; i++) s += pcm[i] * pcm[i]
+    db[f] = toDb(Math.sqrt(s / (to - from)))
+  }
+  return db
+}
+
+/**
+ * 2nd-order low-pass (RBJ biquad, Butterworth Q). Attacks are found on the instrument's
+ * own band, so a metronome click or pick noise bleeding into the mic is not a "note".
+ */
+export function lowPass(pcm: Float32Array, sr: number, fc: number): Float32Array {
+  const w = (2 * Math.PI * Math.min(fc, sr * 0.45)) / sr
+  const alpha = Math.sin(w) / (2 * Math.SQRT1_2)
+  const cos = Math.cos(w)
+  const a0 = 1 + alpha
+  const b0 = (1 - cos) / 2 / a0, b1 = (1 - cos) / a0, b2 = b0
+  const a1 = (-2 * cos) / a0, a2 = (1 - alpha) / a0
+  const out = new Float32Array(pcm.length)
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+  for (let i = 0; i < pcm.length; i++) {
+    const x = pcm[i]
+    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+    out[i] = y
+    x2 = x1; x1 = x; y2 = y1; y1 = y
+  }
+  return out
+}
+
+/**
+ * YIN that resists harmonic errors. Plain YIN takes the first dip under the threshold;
+ * when the fundamental is weak, that dip can be a harmonic's period (B1 read as F#3).
+ * A longer lag whose dip is much deeper is the true period. A genuinely high note does
+ * not have a much deeper dip at 2× or 3× its period (those are about as deep), so this
+ * does not pull correct notes down an octave. Returns Hz, or null if not periodic.
+ */
+export function yinLowest(buf: Float32Array, sr: number, minHz: number, maxHz: number, threshold = 0.2): number | null {
+  const maxLag = Math.min(Math.floor(sr / minHz), Math.floor(buf.length / 2))
+  const minLag = Math.max(2, Math.floor(sr / maxHz))
+  if (maxLag <= minLag + 2) return null
+  const W = buf.length - maxLag
+  const cmnd = new Float32Array(maxLag + 2)
+  cmnd[0] = 1
+  let running = 0
+  for (let tau = 1; tau <= maxLag + 1 && tau < buf.length - W; tau++) {
+    let sum = 0
+    for (let i = 0; i < W; i++) {
+      const x = buf[i] - buf[i + tau]
+      sum += x * x
+    }
+    running += sum
+    cmnd[tau] = running > 0 ? (sum * tau) / running : 1
+  }
+  let tau = -1
+  for (let t = minLag; t <= maxLag; t++) {
+    if (cmnd[t] < threshold) {
+      while (t + 1 <= maxLag && cmnd[t + 1] < cmnd[t]) t++
+      tau = t
+      break
+    }
+  }
+  if (tau < 0) return null
+  // A much deeper local minimum at a longer lag = the real period.
+  let best = tau
+  for (let t = tau + 2; t < maxLag; t++) {
+    if (cmnd[t] < cmnd[t - 1] && cmnd[t] <= cmnd[t + 1] && cmnd[t] < cmnd[best] * 0.6 && cmnd[best] - cmnd[t] > 0.04) best = t
+  }
+  if (1 - cmnd[best] < 0.7) return null
+  const a = cmnd[best - 1], b = cmnd[best], c = cmnd[best + 1]
+  const denom = a + c - 2 * b
+  const shift = denom !== 0 ? (a - c) / (2 * denom) : 0
+  return sr / (best + shift)
+}
+
+function median(v: number[]) {
+  const s = [...v].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+
+export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOptions): DetectedNote[] {
+  const a4 = o.a4 ?? 440
+  const riseDb = o.riseDb ?? 6
+  // Loudness of the instrument's own band (up to the 4th harmonic of its highest note).
+  const bandTop = Math.max(400, Math.min(1500, 4 * a4 * Math.pow(2, (o.maxPitch - 69) / 12)))
+  // window ≥ 1.1 periods of the lowest note (≥ 10 ms)
+  const lowestHz = a4 * Math.pow(2, (o.minPitch - 69) / 12)
+  const band = lowPass(pcm, sr, bandTop)
+  const db = envelope(band, sr, o.envelopeSec ?? Math.max(0.01, 1.1 / lowestHz))
+  if (db.length < 4) return []
+  let peak = -120
+  for (const v of db) peak = Math.max(peak, v)
+  // Background (hum, hiss): the quietest 10 % of the take. Notes must stand well above it.
+  const noise = [...db].sort((a, b) => a - b)[Math.floor(db.length * 0.1)]
+  const floor = Math.max(-58, peak - (o.rangeDb ?? 35), noise + 10)
+
+  // 1. Attacks: the envelope rises by riseDb above its quietest point in the last `look` frames.
+  const look = o.lookback ?? 3
+  const onsets: number[] = []
+  const rises: number[] = []
+  for (let i = 3; i < db.length; i++) {
+    if (db[i] < floor + 6) continue
+    // quietest point just before (a re-pluck of a ringing string: finger touch dip, then attack)
+    let low = Infinity
+    for (let b = 1; b <= look && i - b >= 0; b++) low = Math.min(low, db[i - b])
+    if (db[i] - low < riseDb) continue
+    // the attack starts where the rise begins
+    let j = i
+    while (j > i - look && j > 0 && db[j - 1] > low + 0.5) j--
+    const t = j * HOP_SEC
+    if (onsets.length && t - onsets[onsets.length - 1] < MIN_GAP) continue
+    onsets.push(t)
+    rises.push(Math.max(...Array.from(db.subarray(i, Math.min(db.length, i + 4)))) - low)
+  }
+
+  // 2. Pitch track: YIN every 15 ms (window long enough for two periods of the lowest note).
+  const minHz = a4 * Math.pow(2, (o.minPitch - 1.5 - 69) / 12)
+  const maxHz = a4 * Math.pow(2, (o.maxPitch + 1.5 - 69) / 12)
+  const win = Math.ceil((2.2 * sr) / minHz)
+  const readAt = (t: number): number | null => {
+    const from = Math.floor(t * sr)
+    if (from < 0 || from + win > pcm.length) return null
+    const hz = yinLowest(pcm.subarray(from, from + win), sr, minHz, maxHz)
+    if (hz === null) return null
+    const m = 69 + 12 * Math.log2(hz / a4)
+    return m >= o.minPitch - 0.5 && m <= o.maxPitch + 0.5 ? m : null
+  }
+
+  const notes: DetectedNote[] = []
+  for (let k = 0; k < onsets.length; k++) {
+    const start = onsets[k]
+    const next = k + 1 < onsets.length ? onsets[k + 1] : db.length * HOP_SEC
+    // 4. End: the next attack, or the level falls 30 dB under the note's peak (or under the floor).
+    const f0 = Math.round(start / HOP_SEC)
+    let notePeak = -120
+    for (let f = f0; f < Math.min(db.length, f0 + 8); f++) notePeak = Math.max(notePeak, db[f])
+    let end = next
+    for (let f = f0 + 3; f < Math.round(next / HOP_SEC) && f < db.length; f++) {
+      if (db[f] < Math.max(floor, notePeak - 30)) { end = f * HOP_SEC; break }
+    }
+    if (end - start < 0.03) end = Math.min(next, start + 0.03)
+
+    // Readings from 25 ms after the attack (skip the pluck transient) to the end.
+    const readings: { t: number; m: number }[] = []
+    // Never read across the next attack (a still-ringing previous note would leak in).
+    const lastRead = Math.min(end + 0.03, next - 0.005)
+    for (let t = start + 0.025; t + win / sr <= lastRead && t < start + 4; t += 0.015) {
+      const m = readAt(t)
+      if (m !== null) readings.push({ t, m })
+    }
+    // Short notes (fast 16ths): no full-length window fits before the next attack. Use the
+    // longest window that does; it can still read any note above its own lowest pitch.
+    if (readings.length === 0) {
+      const t = start + 0.012
+      const room = Math.floor((next - 0.003 - t) * sr)
+      for (let m0 = o.minPitch; m0 <= o.maxPitch; m0 += 2) {
+        const lo = a4 * Math.pow(2, (m0 - 1.5 - 69) / 12)
+        const w = Math.ceil((2.2 * sr) / lo)
+        if (w > room) continue
+        const from = Math.floor(t * sr)
+        if (from + w > pcm.length) break
+        const hz = yinLowest(pcm.subarray(from, from + w), sr, lo, maxHz)
+        if (hz !== null) {
+          const m = 69 + 12 * Math.log2(hz / a4)
+          if (m >= m0 - 0.5 && m <= o.maxPitch + 0.5) readings.push({ t, m })
+        }
+        break
+      }
+    }
+    const amplitude = Math.min(1, Math.max(0.05, (notePeak - floor) / Math.max(1, peak - floor)))
+    if (readings.length === 0) {
+      notes.push({ pitch: NaN, start, duration: end - start, amplitude, pitched: false, rise: rises[k] })
+      continue
+    }
+
+    // 3. Split where the pitch moves to a new, stable note (legato: hammer-on, pull-off, slide).
+    let segStart = 0
+    const flush = (from: number, to: number, t0: number, t1: number) => {
+      const head = readings.slice(from, Math.min(to, from + 8)).map((r) => r.m)
+      notes.push({ pitch: Math.round(median(head)), start: t0, duration: Math.max(0.03, t1 - t0), amplitude, pitched: true, legato: from > 0, rise: from > 0 ? 0 : rises[k] })
+    }
+    let current = Math.round(median(readings.slice(0, Math.min(readings.length, 4)).map((r) => r.m)))
+    for (let i = 1; i + 2 < readings.length; i++) {
+      const a = Math.round(readings[i].m), b = Math.round(readings[i + 1].m), c = Math.round(readings[i + 2].m)
+      // three readings in a row (45 ms) on another note, not an octave/fifth glitch of the current one
+      if (o.split !== false && a === b && b === c && a !== current && ![12, 19, 24, -12].includes(a - current)) {
+        flush(segStart, i, segStart === 0 ? start : readings[segStart].t - 0.01, readings[i].t - 0.01)
+        segStart = i
+        current = a
+      }
+    }
+    flush(segStart, readings.length, segStart === 0 ? start : readings[segStart].t - 0.01, end)
+  }
+  return o.replucks === false ? notes : splitReplucks(notes, band, sr, a4, o.repluckDb ?? 4)
+}
+
+/**
+ * Fast re-plucks of the same pitch (a galop: 3 quick notes on one fret) barely change
+ * the overall loudness, so the main attack detector (30 ms window) misses some. Inside
+ * each note, loudness is measured over exactly one period of that note every 5 ms (no
+ * flicker at that window), and a dip followed by a fresh rise of `dipDb` starts a new note.
+ */
+function splitReplucks(notes: DetectedNote[], band: Float32Array, sr: number, a4: number, dipDb: number): DetectedNote[] {
+  const out: DetectedNote[] = []
+  const hop = Math.round(0.005 * sr)
+  for (const n of notes) {
+    if (!n.pitched || n.duration < 0.12) { out.push(n); continue }
+    const period = Math.round(sr / (a4 * Math.pow(2, (n.pitch - 69) / 12)))
+    const t0 = Math.floor((n.start + 0.04) * sr), t1 = Math.floor((n.start + n.duration - 0.01) * sr)
+    const lv: number[] = []
+    for (let e = t0; e + hop <= t1; e += hop) {
+      let q = 0
+      for (let i = Math.max(0, e - period); i < e; i++) q += band[i] * band[i]
+      lv.push(toDb(Math.sqrt(q / period)))
+    }
+    const cuts: { t: number; rise: number }[] = []
+    const noteEnd = n.start + n.duration
+    for (let k = 1; k + 1 < lv.length; k++) {
+      // a local minimum (the finger damping the string)…
+      if (!(lv[k] <= lv[k - 1] && lv[k] < lv[k + 1])) continue
+      let before = -120
+      for (let b = 1; b <= 6 && k - b >= 0; b++) before = Math.max(before, lv[k - b])
+      let after = -120
+      for (let f = 1; f <= 8 && k + f < lv.length; f++) after = Math.max(after, lv[k + f])
+      // …at least dipDb under the level just before, then a fresh rise of 2.5 dB or more
+      if (before - lv[k] < dipDb || after - lv[k] < 2.5) continue
+      const t = n.start + 0.04 + (k * hop) / sr
+      const lastCut = cuts.length ? cuts[cuts.length - 1].t : n.start
+      if (t - lastCut < MIN_GAP || noteEnd - t < MIN_GAP) continue
+      cuts.push({ t, rise: after - lv[k] })
+    }
+    if (!cuts.length) { out.push(n); continue }
+    let s = n.start, r = n.rise
+    for (const c of cuts) {
+      out.push({ ...n, start: s, duration: c.t - s, rise: r, legato: s === n.start ? n.legato : false })
+      s = c.t; r = c.rise
+    }
+    out.push({ ...n, start: s, duration: n.start + n.duration - s, rise: r, legato: false })
+  }
+  return out
+}
+
+/**
+ * Removes sounds that are not played notes, learned from the creator's takes:
+ * - a ringing open string touched or muted shortly after its pluck: same open pitch again
+ *   within 0.2 s with a clearly weaker attack (merged into the first note);
+ * - an open string brushed by the plucking finger on its way to another string: shorter
+ *   than 0.13 s before a different note and much quieter than it;
+ * - faint ghosts: much quieter than both neighbours.
+ * Repeated fretted notes (fast galops) are kept: only open strings ring on their own.
+ * Pitches are in the detector's space (A4 = 440 after reference correction), like `openPitches`.
+ */
+export function dropStringNoise(notes: DetectedNote[], openPitches: number[]): DetectedNote[] {
+  const open = new Set(openPitches)
+  const out: DetectedNote[] = []
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]
+    if (!n.pitched) { out.push(n); continue }
+    const prev = out[out.length - 1]
+    const next = notes.slice(i + 1).find((m) => m.pitched)
+    const rise = n.rise ?? 99
+    if (open.has(n.pitch) && prev?.pitched && prev.pitch === n.pitch && n.start - prev.start < 0.2 &&
+        rise < 10 && (prev.rise ?? 0) >= rise + 3) {
+      prev.duration = Math.max(prev.duration, n.start + n.duration - prev.start)
+      continue
+    }
+    if (open.has(n.pitch) && next && next.pitch !== n.pitch && next.start - n.start < 0.13 && n.amplitude < 0.75 * next.amplitude) continue
+    // a finger lifted off a fretted note lets the open string ring until the next pluck:
+    // a pitch change (no attack) onto an open string, shortly before the next attack
+    if (n.legato && open.has(n.pitch) && next && next.start - n.start < 0.13) continue
+    if (prev?.pitched && next && n.amplitude < 0.5 * prev.amplitude && n.amplitude < 0.5 * next.amplitude) continue
+    out.push(n)
+  }
+  return out
+}
+
+/**
+ * Attacks the waveform could not pitch take the pitch of a model note starting
+ * close to them; the rest are dropped (fret noise, muted strings).
+ */
+export function fillFromModel(notes: DetectedNote[], model: RawNote[], window = 0.07): RawNote[] {
+  const out: RawNote[] = []
+  for (const n of notes) {
+    if (n.pitched) { out.push(n); continue }
+    let best: RawNote | null = null
+    for (const m of model) {
+      if (Math.abs(m.start - n.start) <= window && (!best || Math.abs(m.start - n.start) < Math.abs(best.start - n.start))) best = m
+    }
+    if (best) out.push({ pitch: best.pitch, start: n.start, duration: n.duration, amplitude: n.amplitude })
+  }
+  return out.map(({ pitch, start, duration, amplitude }) => ({ pitch, start, duration, amplitude }))
+}

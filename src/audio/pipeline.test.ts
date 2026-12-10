@@ -44,6 +44,19 @@ describe('note cleanup', () => {
     ]
     expect(cleanupNotes(notes, mono).map((n) => n.pitch)).toEqual([45, 47])
   })
+
+  it('merges re-detections of one pluck but keeps a repeated note that starts near the end of the last', () => {
+    // From a real take (E1 played twice in eighths at 99 bpm): the model's first note runs
+    // 20 ms into the second pluck, and both plucks were also re-detected at their attacks.
+    const notes: RawNote[] = [
+      { pitch: 28, start: 5.262, duration: 0.36, amplitude: 0.58 },
+      { pitch: 28, start: 5.297, duration: 0.186, amplitude: 0.38 }, // same attack
+      { pitch: 28, start: 5.599, duration: 0.186, amplitude: 0.36 }, // second pluck
+      { pitch: 28, start: 5.633, duration: 0.279, amplitude: 0.65 }, // same attack as the second
+      { pitch: 28, start: 5.7, duration: 0.1, amplitude: 0.3 }, // well inside the second
+    ]
+    expect(cleanupNotes(notes, mono).map((n) => n.start)).toEqual([5.262, 5.599])
+  })
 })
 
 describe('tempo and beat detection', () => {
@@ -69,6 +82,16 @@ describe('fret choice', () => {
     const frets = positions.map((p) => p[0].fret)
     expect(Math.max(...frets.filter((f) => f > 0)) - Math.min(...frets.filter((f) => f > 0))).toBeLessThanOrEqual(4)
     expect(assignFrets([[40]], { tuning: GUITAR, maxFret: 24 }).positions[0]).toEqual([{ string: 5, fret: 0 }])
+  })
+
+  it("fingers the creator's D-standard riff the way they play it (basstabs1.txt)", () => {
+    // B1 C2 F2 C2 G1 G#1×6 B1 G1, played G4 G5 C5 G5 G0 G1×6 G4 G0 (not open C / open F)
+    const DSTD = [41, 36, 31, 26] // F2 C2 G1 D1, highest first
+    const riff = [35, 36, 41, 36, 31, 32, 32, 32, 32, 32, 32, 35, 31]
+    const { positions } = assignFrets([...riff, ...riff].map((p) => [p]), { tuning: DSTD, maxFret: 20 })
+    const name = (f: { string: number; fret: number }) => 'FCGD'[f.string] + f.fret
+    const once = ['G4', 'G5', 'C5', 'G5', 'G0', 'G1', 'G1', 'G1', 'G1', 'G1', 'G1', 'G4', 'G0']
+    expect(positions.map((p) => name(p[0]))).toEqual([...once, ...once])
   })
 
   it('finds a playable shape for an E major chord', () => {
@@ -205,12 +228,13 @@ describe('loudness gate', () => {
 describe('your setup: D standard bass at A = 432 Hz, key of C', () => {
   it('writes frets for D G C F tuning and the key signature', async () => {
     const { buildTab } = await import('./buildTab')
-    // C2 (open 3rd string), D1 (open 4th), F2 (open 1st), E1? not playable → dropped; A1 = 7th fret on D1 string
+    // C2, D1, F2, A1 in first position, fingered like the creator plays (see the riff test above):
+    // C2 = G-string 5 (not open C), D1 = open D, F2 = C-string 5 (not open F), A1 = G-string 2
     const notes = [[0, 36], [2, 26], [4, 41], [6, 33]].map(([slot, pitch]) => ({ pitch, start: 0.5 + slot * 0.125, duration: 0.24, amplitude: 0.7 }))
     const built = buildTab(notes, { title: 'D std', tuning: 'Bass 4 D Standard (D G C F)', monophonic: true, bpm: 120, origin: 0.5, beatsPerBar: 4, beatValue: 4, slotsPerBeat: 4, minAmplitude: 0.2, keySignature: 'C' })
     const beats = built.score.tracks[0].staves[0].bars[0].voices[0].beats.filter((b) => !b.isRest)
-    // alphaTab strings: 1 = lowest. Expect C2 open on string 2 (C), D1 open on string 1 (D), F2 open on string 4 (F), A1 = string 2 fret 2
-    expect(beats.map((b) => [b.notes[0].realValue, b.notes[0].string, b.notes[0].fret])).toEqual([[36, 3, 0], [26, 1, 0], [41, 4, 0], [33, 2, 2]])
+    // alphaTab strings: 1 = lowest (D=1, G=2, C=3, F=4)
+    expect(beats.map((b) => [b.notes[0].realValue, b.notes[0].string, b.notes[0].fret])).toEqual([[36, 2, 5], [26, 1, 0], [41, 3, 5], [33, 2, 2]])
     expect(built.score.masterBars[0].keySignature).toBe(0)
   })
 })

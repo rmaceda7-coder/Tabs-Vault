@@ -26,6 +26,8 @@ export interface CleanupOptions {
 
 /** Notes starting closer than this are treated as played together (a chord / one attack). */
 const SIMULTANEOUS = 0.035
+/** Same-pitch notes this close to an attack (or this far inside a note) are one pluck. */
+const REDETECT_WINDOW = 0.08
 
 export function cleanupNotes(notes: RawNote[], o: CleanupOptions): RawNote[] {
   let out = notes
@@ -38,8 +40,11 @@ export function cleanupNotes(notes: RawNote[], o: CleanupOptions): RawNote[] {
   const merged: RawNote[] = []
   for (const n of out) {
     const prev = merged.findLast((m) => m.pitch === n.pitch)
-    // Overlapping the previous note of the same pitch (not a fresh pluck, which ends the previous one).
-    if (prev && n.start < prev.start + prev.duration - 0.02) {
+    // A re-detection of the same pluck: right at its attack, or well inside it. A note of the
+    // same pitch starting near the end of the previous one is a fresh pluck (repeated notes).
+    const sameAttack = prev && n.start - prev.start < REDETECT_WINDOW
+    const wellInside = prev && n.start < prev.start + prev.duration - REDETECT_WINDOW
+    if (prev && (sameAttack || wellInside)) {
       prev.duration = Math.max(prev.duration, n.start + n.duration - prev.start)
       prev.amplitude = Math.max(prev.amplitude, n.amplitude)
     } else {
@@ -148,6 +153,26 @@ export function refineGridOrigin(notes: RawNote[], bpm: number, slotsPerBeat: nu
     if (err < best.err) best = { off, err }
   }
   return best.off
+}
+
+/**
+ * For recordings: where the player's grid really is, given where the click put bar 1.
+ * Players sit consistently a little ahead of (or behind) the click; the creator plays
+ * ~60 ms early at 128 BPM, which is half a 16th, so a 16th-grid fit cannot tell "early"
+ * from "late" and the whole tab can slip by a 16th. On the 8th-note grid that offset is
+ * unambiguous: take the median signed distance of the notes to the nearest 8th (robust
+ * to the 16ths in between), then fine-tune within ±30 ms on the real grid.
+ */
+export function alignToBeat(notes: RawNote[], bpm: number, slotsPerBeat: number, expected: number, maxOffset = 0.1): number {
+  if (notes.length < 4) return expected
+  const half = 60 / bpm / 2
+  const residuals = notes.map((n) => {
+    const x = (n.start - expected) / half
+    return (x - Math.round(x)) * half
+  }).sort((a, b) => a - b)
+  const median = residuals[Math.floor(residuals.length / 2)]
+  const shifted = expected + Math.max(-maxOffset, Math.min(maxOffset, median))
+  return refineGridOrigin(notes, bpm, slotsPerBeat, shifted, 0.03)
 }
 
 export interface GridOptions {

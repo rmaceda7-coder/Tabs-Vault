@@ -36,11 +36,26 @@ async (page) => {
 ```
 For chords, compare sorted pitch lists joined with commas instead of single values. To try other sensitivities: `page.locator('.result-bar input[type=range]').fill('3')`, wait 1.5 s, then score again.
 
-## 4. Baselines (end of session 1; must not regress)
+## 4. Baselines (session 2, 2026-12-09; must not regress)
 | Take | Matched | Extra | Tempo |
 |---|---|---|---|
-| E-std bass, 440 | 18/18 | 1 | 99–100 |
-| Power chords (chords mode) | 9/10 chords | 0 | 120 |
+| E-std bass, 440 | 18/18 | 1 | 99 |
+| Power chords (chords mode) | 9/10 chords | 1 (the 2.75 s chord comes out as a lone `47`: one miss + one extra; identical with session-1 code) | 120 |
 | D-std bass @ 432 | 19/19 | 0 | 132 |
+| **User take `BassRecording1.wav`** (2nd take, D std, 432, single; tab in `basstabs1.txt` / `BassRecording1.json`), whole take, sensitivity 2 | 49/52 in the app (50/52 in Node) | 4 | 125 (true ≈ 128) |
+
+| **User take `BassRecording2.wav`** (recorded in the app at 128, click via speakers), recording path | 52/52 | 6 | 128 (fixed); bar 1 from click at 0.41 s |
+
+In-app recording replay: copy the take to `public/__test-x.wav` and use the fake-mic recipe from `browser-e2e`, but start the buffer **0.1 s** before `__tvBarStart` (the take's own lead-in), so the click inside it reproduces the real latency.
+
+Real takes, session 2 end (Node, whole take, sensitivity 2): BR1–BR4 every riff unit; extras 0/0/1/0; galop notes 20/22/22/19. G♯1 runs are `flexible` (the creator plays a galop: 6+ notes is right).
+Also run the take on the **Android emulator** (upload from /sdcard/Download): the creator asked for this on every change.
+
+Fast check without the browser: `npx vitest run src/audio/realTakes.test.ts --reporter=verbose` scores the waveform detector on every `.test-audio/<name>.wav` that has a `<name>.json` (`{ a4, notes, from?, to? }`). Env `RISE=<dB>` tries another attack threshold, and `SPLIT=0` turns legato splitting off.
+In the app, score `window.__tvApi.score` (the tab) with the LCS in §3.
+
+Always step the Sensitivity slider and come back to 2 within one run: results must be identical (this catches cache corruption in the worker).
+
+Playwright note: `waitForEvent('filechooser')` inside `browser_run_code_unsafe` hangs (MCP grabs the chooser). Do one file per run: script the setup, `browser_click` "Choose audio file", `browser_file_upload`, then score in a second script.
 
 Report a before/after table. If something regresses, inspect `window.__tvAudio.raw` (model notes after gate and rescale) to locate the stage that failed.

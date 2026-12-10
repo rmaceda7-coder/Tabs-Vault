@@ -12,8 +12,14 @@ import { pickFiles, safeFileName, saveBytes } from '../platform/files'
 import { KEYS } from '../audio/toTex'
 import { referenceCents } from '../audio/pitch'
 import { buildTab, instrumentRange, type BuiltTab } from '../audio/buildTab'
-import { estimateGridOffset, estimateTempo, refineGridOrigin, type RawNote } from '../audio/notes'
+import { alignToBeat, estimateGridOffset, estimateTempo, type RawNote } from '../audio/notes'
 import { Recorder } from '../audio/recorder'
+import { correctFundamentals } from '../audio/fundamental'
+import { detectMonoNotes, dropStringNoise, fillFromModel } from '../audio/monoDetect'
+import { findClickSync } from '../audio/clickSync'
+
+/** Last measured speaker → mic round-trip latency (seconds), for takes without an audible click. */
+const LATENCY_KEY = 'tv.latency'
 import { gateNotes, isSilent, loudnessEnvelope, type Envelope } from '../audio/loudness'
 import { decodeAudio, encodeWav, MODEL_SAMPLE_RATE, monoBuffer, rescaleNoteTimes, toModelInput, Transcriber, type Sensitivity } from '../audio/transcriber'
 
@@ -27,6 +33,11 @@ interface Source {
   /** recordings know their tempo and grid start; uploads are estimated */
   recorded: { bpm: number; origin: number } | null
 }
+
+/** Bass single notes: how big a jump in loudness (dB) counts as a new note, per Sensitivity. */
+// Measured on 4 real D-standard takes (30 ms loudness window): 4–5 dB → every riff note, 2 extras
+// in total; 6 → 1 miss; 7 → misses on synthetic takes.
+const RISE_DB: Record<Sensitivity, number> = { 1: 6, 2: 5, 3: 4, 4: 3.5, 5: 3 }
 
 /** Adds notes from a second, more sensitive pass unless the same note is already there. */
 export function mergeExtra(base: RawNote[], extra: RawNote[], monophonic: boolean): RawNote[] {
@@ -102,6 +113,8 @@ export function AudioImport() {
 
   const transcriber = useRef<Transcriber | null>(null)
   const envelope = useRef<Envelope | null>(null)
+  /** mono audio at the model's rate, already shifted to A4 = 440 */
+  const modelInput = useRef<Float32Array | null>(null)
   const timeScale = useRef(1)
   const monoRef = useRef(initial.monophonic)
   monoRef.current = monophonic
@@ -134,7 +147,17 @@ export function AudioImport() {
     if (!transcriber.current) return
     const r = instrumentRange(tuningKey)
     let notes = await transcriber.current.extract(sens, r.minPitch, r.maxPitch)
-    if (r.bass) {
+    // Single notes: overtones reported instead of a weak fundamental (laptop / phone mics on
+    // bass) are moved down to the played note, measured on the waveform itself.
+    if (monoRef.current && modelInput.current) {
+      notes = correctFundamentals(notes, { pcm: modelInput.current, sampleRate: MODEL_SAMPLE_RATE }, r).notes
+    }
+    if (r.bass && monoRef.current && modelInput.current) {
+      // Bass lines: the waveform detector (attacks + YIN) is far more reliable than the model
+      // on a single low string. Attacks it can't pitch borrow the model's note.
+      const detected = detectMonoNotes(modelInput.current, MODEL_SAMPLE_RATE, { ...r, riseDb: RISE_DB[sens] })
+      notes = fillFromModel(dropStringNoise(detected, r.tuning), notes)
+    } else if (r.bass) {
       // The model is least confident in its lowest octave, where a bass (especially one tuned
       // down) spends much of its time: read the bottom 7 semitones with more sensitivity.
       const low = await transcriber.current.extract(Math.min(5, sens + 2) as Sensitivity, r.minPitch, r.minPitch + 6)
@@ -157,6 +180,7 @@ export function AudioImport() {
       const { pcm: input, timeScale: scale } = await toModelInput(src.buffer, a4)
       timeScale.current = scale
       setAnalyzedA4(a4)
+      modelInput.current = input
       envelope.current = loudnessEnvelope(input, MODEL_SAMPLE_RATE)
       if (isSilent(envelope.current)) {
         setError("We didn't hear your instrument: the recording is almost silent. Check the input device and level, then try again.")
@@ -188,7 +212,7 @@ export function AudioImport() {
     const shift = (t: number) => (gridShift * 60) / t / grid
     if (source.recorded) {
       const t = source.recorded.bpm
-      return { bpm: t, origin: refineGridOrigin(playable, t, grid, source.recorded.origin) + shift(t), estimated: false }
+      return { bpm: t, origin: alignToBeat(playable, t, grid, source.recorded.origin) + shift(t), estimated: false }
     }
     const tempo = bpm ?? estimateTempo(playable) ?? 100
     return { bpm: tempo, origin: estimateGridOffset(playable, tempo, grid) + shift(tempo), estimated: bpm === null }
@@ -275,7 +299,15 @@ export function AudioImport() {
       setPhase({ name: 'setup' })
       return
     }
-    await analyze({ buffer: monoBuffer(take.samples, take.sampleRate), label: 'Recording', recorded: { bpm: recBpm, origin: take.origin } })
+    // Where bar 1 really is: browsers under-report the speaker + mic round trip (a Windows PC
+    // reported ~0.05 s and measured 0.31 s, which put every note an eighth off). If the click
+    // reached the mic, measure it; otherwise use the last measured latency on this device.
+    const [beatsPerBar] = TIME_SIGS[timeSig]
+    const sync = findClickSync(take.samples, take.sampleRate, { bpm: recBpm, beatsPerBar, lead: take.lead, countInBars: countIn })
+    if (sync) localStorage.setItem(LATENCY_KEY, String(sync.latency))
+    const known = Number(localStorage.getItem(LATENCY_KEY))
+    const origin = sync ? sync.origin : known > 0 ? take.lead + known : take.origin
+    await analyze({ buffer: monoBuffer(take.samples, take.sampleRate), label: 'Recording', recorded: { bpm: recBpm, origin } })
   }
 
   // ---- upload ----

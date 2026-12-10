@@ -45,6 +45,24 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - Lowest bass notes read with extra sensitivity (the model is least confident there) with ghost / duplicate filtering.
   - **⤓ WAV** export of a take, to share problem recordings. The audio setup is remembered between sessions.
   - Later: include custom tunings in `.tabsvault` backups.
+- Checkpoint feedback round 2 (your real bass take at 432, `BassRecording1.wav`):
+  - The microphone picked up the overtones more than the notes themselves, so the app wrote notes one or two octaves too high. Every note is now checked against the waveform and moved down to the note you played. On the riff: almost nothing right before → 31 of 50 notes right with no extras (42 of 50 at Sensitivity 3).
+  - Fixed: moving the **Sensitivity** slider on bass was silently losing every note above the lowest 7 semitones.
+  - Fixed: two plucks of the same note in a row could merge into one.
+  - Tips for the next take: raise the input gain into the green (that take was very quiet), and record just the riff so the tempo is read from it.
+- Checkpoint feedback round 3 (still missing many notes; take + `basstabs1.txt`):
+  - Bass lines (single notes) now use a **new note detector** that listens to the string itself: each pluck is a jump in loudness, and the note is read from the vibration. Your riff: **19 of 52 notes right → 49 of 52**, with the frets you wrote.
+  - It ignores mains hum and the metronome click leaking into the mic, which used to add fake notes before and after you played.
+  - Tip: the tempo may read slightly slow (125 for your 128). Type the real tempo in the Tempo box.
+- Checkpoint feedback round 4 (recorded in the app, "still failing all notes"):
+  - The notes were right, but each one landed in the wrong place in the bar. Your PC delays sound by about 0.3 s from speaker to microphone, and the app trusted a much smaller number from Windows, so the tab started an eighth note too early.
+  - The app now hears its own metronome click in the recording and starts bar 1 exactly there, and it remembers this delay for takes recorded with headphones. Your take: all 52 riff notes, with the riff starting on beat 1 of bar 2.
+- Checkpoint feedback round 5 (rhythm better, notes still wrong):
+  - The app heard the right notes but wrote them on different strings: open C instead of G-string 5, open F instead of C-string 5. It now chooses frets the way you play: it stays in first position, keeps stepwise lines on one string, and avoids open strings once your hand is placed. Your riff now comes out as G4 G5 C5 G5 G0 G1… on every pass.
+- Checkpoint feedback round 6 (some notes added):
+  - The added notes were string sounds, not played notes: the open G ringing when you lift a finger, a ringing string touched again, a string brushed by the plucking finger. The app now recognises and removes them, and keeps your fast galop notes.
+  - The tab no longer slips by a 16th when you play slightly ahead of the click.
+  - Checked on the Android emulator too. Your 4 takes: every riff note, 0–1 extra notes per take.
 
 ## ⬜ Step 4: Editor engine (the core of the app)
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.

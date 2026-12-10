@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-08, end of session 1.
+Last updated: 2026-12-10, session 2 (audio rounds 2–6 from the user's real takes; Step 4 not started).
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -31,7 +31,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 0 | Web core: library, viewer/player, practice controls, GP/MusicXML import, `.gp` export | ✅ done |
 | 1 | Native shell: Tauri for Windows (MSI + NSIS) and Android (APK) | ✅ done, tested by user on PC + phone |
 | 2 | File storage, crash safety, history, migration, `.tabsvault` backup/restore | ✅ done, tested by user |
-| 3 | Audio → tab (record / upload) | ✅ built; **round-1 feedback addressed, awaiting the user's re-test** |
+| 3 | Audio → tab (record / upload) | ✅ built; **round 6: no added string noise, galop kept, awaiting re-test** |
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ⏳ next |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ⬜ |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
@@ -39,16 +39,65 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
 | 9 | Release: signed Windows installer + signed Android APK, beta round | ⬜ |
 
-**Test suite:** 45 unit tests (Vitest), all passing (`npm test`).
+**Test suite:** 67 unit tests (Vitest), all passing (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
 
 ### User feedback log (chronological)
 1. Step 1: speed slider moved the whole toolbar (label width changed), so the slider labels are now fixed width. A **volume** slider was added.
 2. Step 2: dragging the speed slider muted the music, because each step re-seeked the synth. Speed is now applied **on release**.
 3. Step 3 round 1: "not accurate" (wrong notes, frets, rhythm, missing and extra notes) on a D-standard bass at A = 432. The user asked for an **input level meter**, and for **different setups** (tuning, reference pitch, key). All of these were implemented (see §3.4). **The user has not re-tested yet.** Items 2–3 of that checkpoint (guitar upload, practise a saved transcription) are also untested.
+4. Step 3 round 2 (2026-12-09): the user dropped a real take, `.test-audio/BassRecording1.wav` (31 s, D-standard bass, A = 432; open strings D G C F, then a riff around 130 BPM in eighths using B1 C2 F2 G♯1 G1). There was no note list, so the reference came from offline YIN analysis. Findings and fixes:
+   - **Overtones instead of notes:** the take has almost no energy at the fundamental (laptop/phone mic, peak only −28 dBFS), so Basic Pitch reported harmonics (D1→D3, B1→F♯3, C2→G3, G♯1→G♯3/D♯3). New `src/audio/fundamental.ts` checks each note with YIN on the waveform and moves harmonics 2–6 down to the played note (single-note mode only).
+   - **Bug: the Sensitivity slider was broken on bass since session 1.** Basic Pitch's `outputToNotesPoly` zeroes the cached frames outside the requested range *in place*, so the bass low-range pass wiped the cache and any re-extraction only saw the lowest 7 semitones. The worker now passes copies.
+   - Cleanup merged a repeated same-pitch pluck into the previous note when the model's note ran a few ms into it. Re-detections now count only within 80 ms of the attack or well inside the note.
+   - Tried: normalising the level fed to the model. No gain (30 vs 32/50), so it was reverted.
+   - Result, riff section: ~0/50 correct before → **31/50, 0 extra at sensitivity 2; 42/50, 6 extra at sensitivity 3**. Synthetic baselines unchanged (18/18; 19/19 at 132; power chords 9/10).
+   - Still open: the take starts with ~11 s of open strings, which pulls the tempo (126 instead of ~130) and the downbeat. Recall at the default sensitivity is limited on quiet takes.
+5. Step 3 round 3 (2026-12-09, build of 17:10): the user reported "still missing and failing lots of notes". They provided a new take (it overwrote `BassRecording1.wav`: 25.7 s, peak −5.5 dBFS, riff ×4 at ~128 BPM, then a long open G) and **`basstabs1.txt`**, the tab they played: G-string 4, 5, C-string 5, G-string 5, 0, 1 ×6, 4, 0 = B1 C2 F2 C2 G1 G♯1×6 B1 G1. The expected notes are in `.test-audio/BassRecording1.json`.
+   - The model scored only **19/52 riff notes, 13 extra** at sensitivity 2. It never found F2 or the riff's G1, reported F♯3 for B1, and invented notes from the background. That background is 50 Hz mains hum (reads as G♯1 at A = 432) plus the metronome click leaking into the mic every 0.5 s.
+   - New **`src/audio/monoDetect.ts`**, used for **bass in single-note mode**:
+     - attacks are rises of a 10 ms loudness envelope on the instrument's band (low-pass at 4× its top note, so clicks don't count), above `max(peak − 35, noise10% + 10)` dB
+     - pitch is the median of `yinLowest` readings: YIN that prefers a much deeper dip at a longer lag, to avoid harmonic errors. Readings never cross the next attack, and short notes fall back to the longest window that fits
+     - notes split where the pitch changes stably (legato)
+     - attacks with no clear pitch borrow the model's note (`fillFromModel`) or are dropped
+     - Sensitivity sets the attack size: 1 = 7.5 dB, 2 = 6, 3 = 5, 4 = 4, 5 = 3.5
+   - Result on the whole take: **50/52, 4 extra** (Node). In the app: **49/52, 4 extra**, bar 1 on the first riff note, frets as the user wrote them, tempo 125 (true ≈ 128). Synthetic bass takes: 19/19 and 18/18, 0 extra.
+   - Guitar and chords mode still use the model (+ `correctFundamentals` for guitar single notes), because there is no real guitar take to validate a change.
+6. Step 3 round 4 (2026-12-09, build of 17:34): "still failing all notes". The evidence was `BassRecording2.wav` + `basstabs2.txt` (same riff ×4). The installed app was the right build, with the right settings (read from its WebView local storage): D std, 432, single, **recorded in the app** at 128 BPM, click on, 1-bar count-in.
+   - The pitches were fine: the detector reads the take 52/52 in Node.
+   - **Root cause: rhythm.** Recordings place bar 1 at lead (0.1 s) + the latency the browser reports (~0.05 s). The click audible in the take shows the real speaker → mic round trip on this PC is **0.31 s**, and `refineGridOrigin` only searches ±80 ms. So every note sat about an eighth off in the tab (`r1 | r8 B1/8 C2/16 F2/8…`).
+   - Fix: new `src/audio/clickSync.ts` finds bar 1 from the recorded click (Goertzel envelopes at 3.2 kHz accent / 2.6 kHz beats; accent vs beat tones resolve the beat ambiguity). It stores the measured latency in `localStorage` `tv.latency`, used for later takes without an audible click (headphones). Then `refineGridOrigin` ±80 ms absorbs the player's own push: this player is ~70 ms ahead of the click.
+   - Verified: Node replay of the recording path, and the browser with a fake mic replaying the take into a real recording → **52/52, 6 extra; bar 2 opens with the riff on beat 1**.
+   - Open question for the user: the detector hears **7–8 G♯1** where the tab says ×6, and sometimes a double open G. Ask whether that's what they play.
+7. Step 3 round 5 (2026-12-09, build of 17:52): "tempo and rhythm more accurate, but still failing at note level". Take `BassRecording3.wav` (no new tab file; same riff; 52/52 pitches). The click sync found a 0.24 s latency this time.
+   - Root cause: **fret choice**, not pitch. The chooser gave open strings a bonus and charged every fret above 0, so it wrote C2 as open C and F2 as open F. The user plays them at **G-string 5** and **C-string 5**. The sound is the same, but the tab doesn't match.
+   - `fretting.ts` scoring is now tuned to the user's fingering:
+     - frets 0–5 are free (first position)
+     - the hand covers a 4-fret box
+     - every string crossing costs 0.3 per string
+     - an open string costs +0.05 once the hand is placed, +0.4 above fret 5, and −0.05 before anything is fretted
+     - the chord open-string bonus is kept
+   - New test: the riff fingered G4 G5 C5 G5 G0 G1×6 G4 G0 (`pipeline.test.ts`). The session-1 synthetic expectation (C2/F2 open) was updated to C2 = G5, F2 = C5.
+   - Take 3 through the recording path now shows the user's frets on every pass. The remaining differences are extra G♯1 / double open-G attacks and some 16th/tie noise in the rhythm.
+8. Step 3 round 6 (2026-12-10, build of 2026-12-09 18:08): "correct notes at some points, but some others were added". Take `BassRecording4.wav` + `basstabs3.txt` (same riff ×4).
+   - **User fact:** the G♯1 run is a galop (three quick notes at some points), so 6+ G♯1 notes are correct, and more detected is a good sign. Each take JSON has `flexible: [32]`: runs count as one unit, and galop notes are reported separately.
+   - **User request: from now on, also test on the Android emulator** (saved in memory).
+   - Added notes, found and fixed in `monoDetect.ts`:
+     - The 10 ms loudness window was shorter than one period of low notes, so the level flickered 5–7 dB and faked attacks and endings. It is now a 30 ms window (1.1 periods of the lowest string).
+     - Fast re-plucks inside a note (the galop) are found with a one-period loudness window every 5 ms: a dip ≥ 4 dB, then ≥ 2.5 dB of recovery (`splitReplucks`).
+     - `dropStringNoise` removes three kinds of sound that aren't played notes: an open string ringing when a finger lifts before the next pluck; a ringing open string touched again within 0.2 s with a weaker attack; and an open string brushed on the way to another string.
+     - Recordings: `alignToBeat` measures the player's offset from the click on the 8th grid. The user plays ~60 ms early, half a 16th, which made the ±80 ms 16th fit slip the whole tab one 16th early.
+   - Results, whole takes: every riff unit in all 4 real takes; extras 0/0/1/0; galop notes 19–22 per take (the old flickering envelope found 25–30, so the fastest double-hits can still merge). Synthetic takes unchanged.
+   - Verified: browser in-app recording (fake mic) of take 4, which matches the Node replay; **Android emulator** (x86_64 APK, upload of take 4 at D std / 432): the tab shows the user's frets on every pass.
+   - Found on Android: the title of an uploaded file shows the picker's document id ("37") instead of the file name. Not fixed yet.
 
 ### Waiting for the user (do these first next session)
-- Re-test Audio → tab with **D standard bass, 432 Hz, key C**: tuner on open strings, level in the green, record a short line with headphones.
-- If still inaccurate, ask for the **⤓ WAV** export of the take and analyse it (see the `audio-accuracy-check` skill).
+- Re-test Audio → tab with **D standard bass, 432 Hz, key C** with the round-6 build (2026-12-10, 09:45). Keep the click on the speakers for the first take: that is how the app measures this PC's latency. Then ask the user to:
+  - raise the **input gain** until the meter sits in the green (their take peaked at −28 dBFS)
+  - record **only the riff**, without the open-string check at the start, so the tempo and downbeat come from the riff
+  - try **Sensitivity 3** if notes are missing
+- With each new take, ask for the tab they played (like `basstabs1.txt`) and save it as `<take>.json`, so `realTakes.test.ts` scores it. Don't overwrite earlier takes: name them `BassRecording2.wav` and so on.
+- Tempo is estimated about 2 % slow on the real take (125 vs 128). Next audio improvement: refine the tempo with the waveform detector's onsets.
+- Possible next: apply the waveform detector to guitar single notes once a real guitar take with its tab exists.
 - Confirm the guitar tuning (assumed D G C F A D).
 - Confirm microphone recording **inside the Windows app** works (WebView2 permission prompt; never tested by me).
 - Real-phone recording (only tested on the emulator, whose mic carries a ~200 Hz tone).
@@ -112,6 +161,9 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 8. **Emulator microphone is not silent** (~200 Hz tone at −39 dB). Don't judge "silence" handling on it.
 9. **Dev-only test hooks** (stripped from production builds): `window.__tvApi` (alphaTab API), `window.__tvBarStart` (recording bar-1 time), `window.__tvAudio` (raw notes, timing). Used by the browser test recipes.
 10. PowerShell `>` redirection corrupts binary output (`adb exec-out screencap`): use Bash for that.
+11. **Basic Pitch `outputToNotesPoly` mutates its `frames`/`onsets` arguments** (frequency constraint, in place). Always pass copies of cached model output.
+12. Playwright MCP intercepts file choosers even inside `browser_run_code_unsafe` (`waitForEvent('filechooser')` hangs the script, which keeps running in the background). Upload one file per `browser_file_upload` call, and close the browser if a script gets stuck.
+13. **Browsers under-report audio latency** (WebView2 on the creator's PC: ~0.05 s reported, 0.31 s real round trip). Never trust `outputLatency` / track `latency` for grid placement. Measure it from the recorded click (`clickSync.ts`).
 
 ---
 
@@ -125,7 +177,7 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-1. **Audio re-test with the user** (§2). Tune defaults from their WAVs. Add custom tunings to `.tabsvault` backups.
+1. **Audio re-test with the user** (§2, round 2). Tune defaults from their WAVs. Add custom tunings to `.tabsvault` backups.
 2. **Step 4: editor engine** (agent `tab-editor-engineer`):
    - cursor (track → bar → beat → string)
    - command objects with undo/redo

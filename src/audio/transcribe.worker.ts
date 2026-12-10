@@ -53,7 +53,10 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       post({ type: 'analyzed', backend: tf.getBackend(), seconds: (performance.now() - t0) / 1000 })
     } else if (msg.type === 'extract') {
       if (!frames.length) { post({ type: 'notes', notes: [] }); return }
-      const events = outputToNotesPoly(frames, onsets, msg.onsetThreshold, msg.frameThreshold, msg.minNoteFrames, true, msg.maxHz, msg.minHz, true)
+      // outputToNotesPoly zeroes frames/onsets outside [minHz, maxHz] IN PLACE: pass copies so
+      // the cached model output survives a narrow pass (the bass low-range pass) or a new range.
+      const copy = (m: number[][]) => m.map((row) => row.slice())
+      const events = outputToNotesPoly(copy(frames), copy(onsets), msg.onsetThreshold, msg.frameThreshold, msg.minNoteFrames, true, msg.maxHz, msg.minHz, true)
       const timed = noteFramesToTime(addPitchBendsToNoteEvents(contours, events))
       post({
         type: 'notes',

@@ -17,8 +17,10 @@ export interface RecordSetup {
 export interface Take {
   samples: Float32Array
   sampleRate: number
-  /** seconds into `samples` where bar 1, beat 1 is expected */
+  /** seconds into `samples` where bar 1, beat 1 is expected (lead + the latency the browser reports) */
   origin: number
+  /** seconds kept before the scheduled bar 1 */
+  lead: number
 }
 
 export class Recorder {
@@ -182,7 +184,7 @@ export class Recorder {
     // The player hears a click output-latency late and the mic delivers input-latency late.
     const outLat = (this.ctx as AudioContext & { outputLatency?: number }).outputLatency || this.ctx.baseLatency || 0
     const inLat = (this.stream.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & { latency?: number }).latency ?? 0.02
-    return { samples: out, sampleRate: sr, origin: lead / sr + outLat + inLat }
+    return { samples: out, sampleRate: sr, origin: lead / sr + outLat + inLat, lead: lead / sr }
   }
 
   async close() {

@@ -78,16 +78,26 @@ AudioBuffer (recording or decoded file)
   └─ toModelInput(buffer, a4)      mono 22.05 kHz; resampled by 440/a4 (reference pitch); timeScale
        ├─ loudnessEnvelope()        10 ms RMS envelope (for gate + silence check)
        └─ Transcriber.analyze()     worker: Basic Pitch → frames/onsets/contours (cached)
-Transcriber.extract(sensitivity, range)   outputToNotesPoly → noteFramesToTime (cheap, repeatable)
+Transcriber.extract(sensitivity, range)   outputToNotesPoly(copies of the cache) → noteFramesToTime (cheap, repeatable)
+  bass + single notes → detectMonoNotes (monoDetect.ts): attacks on the band-limited loudness
+    envelope (30 ms window), pitch = median of yinLowest readings, legato splits, splitReplucks
+    (one-period envelope: galops) → dropStringNoise (open-string rings, touches, brushes)
+    → fillFromModel for unpitched attacks
+  otherwise:
+  → correctFundamentals (single notes only; fundamental.ts): YIN on the model input after each
+    attack; a note that is harmonic 2–6 of the measured pitch moves down to it (weak-fundamental mics)
   (+ bass: second pass for the lowest 7 semitones at sensitivity+2, mergeExtra)
   → gateNotes(env)                  drop notes far below the playing level
   → rescaleNoteTimes(timeScale)     back to the original timeline
-timing:  recording → refineGridOrigin(expected = lead + output/input latency) ± gridShift
+timing:  recording → expected = findClickSync(take) (recorded click; clickSync.ts)
+                     ?? lead + tv.latency (last measured) ?? lead + reported latency
+                     → alignToBeat (median offset on the 8th grid, then ±30 ms) ± gridShift
          upload    → estimateTempo (onset autocorrelation) + estimateGridOffset (first note = downbeat)
 buildTab()
   cleanupNotes   range, min amplitude/duration, merge re-detections, monophonic
   quantize       grid slots, chord grouping, mono: loudest per slot, chords: overtone filter
-  assignFrets    Viterbi over string/fret candidates (hand movement, stretch, open strings)
+  assignFrets    Viterbi over string/fret candidates: frets 0–5 free, 4-fret hand box, string crossings
+                 0.3/string, open strings slightly dearer once the hand is placed (tuned on the creator's riff)
   songToTex      bars, ties (single notes), dotted values, triplet groups, \ks, \ts, \clef F4 for bass
   AlphaTexImporter → Score
 ```
