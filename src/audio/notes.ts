@@ -175,6 +175,35 @@ export function alignToBeat(notes: RawNote[], bpm: number, slotsPerBeat: number,
   return refineGridOrigin(notes, bpm, slotsPerBeat, shifted, 0.03)
 }
 
+/**
+ * For recordings: the tempo the player actually held. The metronome sets the target, but
+ * a player can drift (the creator held ~123 against a 128 click, and by bar 8 every note
+ * sat an eighth late). Searches ±10 % around the click tempo for the grid that best fits
+ * the onsets (8th-note grid, from the click's bar 1); the click tempo wins unless another
+ * fits clearly better.
+ */
+export function fitPlayedTempo(notes: RawNote[], clickBpm: number, origin: number, slotsPerBeat: number): { bpm: number; origin: number } {
+  if (notes.length < 8) return { bpm: clickBpm, origin: alignToBeat(notes, clickBpm, slotsPerBeat, origin) }
+  const fit = (bpm: number) => {
+    const o = alignToBeat(notes, bpm, slotsPerBeat, origin)
+    const half = 60 / bpm / 2
+    let err = 0
+    for (const n of notes) {
+      const x = (n.start - o) / half
+      err += Math.pow((x - Math.round(x)) * half, 2)
+    }
+    return { o, err: err / notes.length }
+  }
+  const base = fit(clickBpm)
+  let best = { bpm: clickBpm, origin: base.o, err: base.err }
+  for (let bpm = clickBpm * 0.9; bpm <= clickBpm * 1.1; bpm += 0.25) {
+    const f = fit(bpm)
+    if (f.err < best.err) best = { bpm, origin: f.o, err: f.err }
+  }
+  // keep the click tempo unless the other fit is clearly better (half the squared error)
+  return best.err < base.err * 0.5 ? { bpm: Math.round(best.bpm * 4) / 4, origin: best.origin } : { bpm: clickBpm, origin: base.o }
+}
+
 export interface GridOptions {
   bpm: number
   /** time (s) of the first beat of bar 1 */

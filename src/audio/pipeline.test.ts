@@ -94,6 +94,17 @@ describe('fret choice', () => {
     expect(positions.map((p) => name(p[0]))).toEqual([...once, ...once])
   })
 
+  it("fingers the creator's second riff in 7th position (basstabs4.txt)", () => {
+    const DSTD = [41, 36, 31, 26]
+    const a = [38, 45, 50, 48, 46, 45, 43, 45, 46] // D2 A2 D3 C3 A#2 A2 G2 A2 A#2
+    const b = [33, 40, 45, 43, 41, 40, 38, 40, 41] // A1 E2 A2 G2 F2 E2 D2 E2 F2
+    const { positions } = assignFrets([...a, ...a, ...b, ...b].map((p) => [p]), { tuning: DSTD, maxFret: 20 })
+    const name = (f: { string: number; fret: number }) => 'FCGD'[f.string] + f.fret
+    const pa = ['G7', 'C9', 'F9', 'F7', 'C10', 'C9', 'C7', 'C9', 'C10']
+    const pb = ['D7', 'G9', 'C9', 'C7', 'G10', 'G9', 'G7', 'G9', 'G10']
+    expect(positions.map((p) => name(p[0]))).toEqual([...pa, ...pa, ...pb, ...pb])
+  })
+
   it('finds a playable shape for an E major chord', () => {
     const { positions } = assignFrets([[40, 47, 52, 56, 59, 64]], { tuning: GUITAR, maxFret: 24 })
     const byString = Object.fromEntries(positions[0].map((p) => [p.string, p.fret]))
@@ -228,13 +239,12 @@ describe('loudness gate', () => {
 describe('your setup: D standard bass at A = 432 Hz, key of C', () => {
   it('writes frets for D G C F tuning and the key signature', async () => {
     const { buildTab } = await import('./buildTab')
-    // C2, D1, F2, A1 in first position, fingered like the creator plays (see the riff test above):
-    // C2 = G-string 5 (not open C), D1 = open D, F2 = C-string 5 (not open F), A1 = G-string 2
+    // Scattered notes C2, D1, F2, A1 stay in first position: open C, open D, C-string 5, G-string 2
     const notes = [[0, 36], [2, 26], [4, 41], [6, 33]].map(([slot, pitch]) => ({ pitch, start: 0.5 + slot * 0.125, duration: 0.24, amplitude: 0.7 }))
     const built = buildTab(notes, { title: 'D std', tuning: 'Bass 4 D Standard (D G C F)', monophonic: true, bpm: 120, origin: 0.5, beatsPerBar: 4, beatValue: 4, slotsPerBeat: 4, minAmplitude: 0.2, keySignature: 'C' })
     const beats = built.score.tracks[0].staves[0].bars[0].voices[0].beats.filter((b) => !b.isRest)
     // alphaTab strings: 1 = lowest (D=1, G=2, C=3, F=4)
-    expect(beats.map((b) => [b.notes[0].realValue, b.notes[0].string, b.notes[0].fret])).toEqual([[36, 2, 5], [26, 1, 0], [41, 3, 5], [33, 2, 2]])
+    expect(beats.map((b) => [b.notes[0].realValue, b.notes[0].string, b.notes[0].fret])).toEqual([[36, 3, 0], [26, 1, 0], [41, 3, 5], [33, 2, 2]])
     expect(built.score.masterBars[0].keySignature).toBe(0)
   })
 })

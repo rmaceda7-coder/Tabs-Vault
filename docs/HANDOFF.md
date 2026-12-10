@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-10, session 2 (audio rounds 2–6 from the user's real takes; Step 4 not started).
+Last updated: 2026-12-10, session 2 (audio rounds 2–8 from the user's real takes; Step 4 not started).
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -31,7 +31,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 0 | Web core: library, viewer/player, practice controls, GP/MusicXML import, `.gp` export | ✅ done |
 | 1 | Native shell: Tauri for Windows (MSI + NSIS) and Android (APK) | ✅ done, tested by user on PC + phone |
 | 2 | File storage, crash safety, history, migration, `.tabsvault` backup/restore | ✅ done, tested by user |
-| 3 | Audio → tab (record / upload) | ✅ built; **round 6: no added string noise, galop kept, awaiting re-test** |
+| 3 | Audio → tab (record / upload) | ✅ built; **round 8: every real take exact, played tempo followed, awaiting re-test** |
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ⏳ next |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ⬜ |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
@@ -39,7 +39,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
 | 9 | Release: signed Windows installer + signed Android APK, beta round | ⬜ |
 
-**Test suite:** 67 unit tests (Vitest), all passing (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
+**Test suite:** 70 unit tests (Vitest), all passing (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
 
 ### User feedback log (chronological)
 1. Step 1: speed slider moved the whole toolbar (label width changed), so the slider labels are now fixed width. A **volume** slider was added.
@@ -89,9 +89,25 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
    - Results, whole takes: every riff unit in all 4 real takes; extras 0/0/1/0; galop notes 19–22 per take (the old flickering envelope found 25–30, so the fastest double-hits can still merge). Synthetic takes unchanged.
    - Verified: browser in-app recording (fake mic) of take 4, which matches the Node replay; **Android emulator** (x86_64 APK, upload of take 4 at D std / 432): the tab shows the user's frets on every pass.
    - Found on Android: the title of an uploaded file shows the picker's document id ("37") instead of the file name. Not fixed yet.
+   - Committed and pushed as `5668779` (user request).
+9. Step 3 round 7 (2026-12-10): **a new riff**, `BassRecording5.wav` + `basstabs4.txt`, recorded in the app at 128 with the click; the measured latency was 0.21 s. The riff is G7 C9 F9 F7 C10 C9 C7 C9 C10 ×2, then D7 G9 C9 C7 G10 G9 G7 G9 G10 ×2 (36 notes, in 7th position).
+   - Pitches: 35/36 at first. One F2 was read as F3 because the string vibrated almost purely at its 2nd harmonic. Fix: `fixOctaveLeaps` lowers a note an octave only when it leaps ≥ 12 from both neighbours, would sit within a fourth of them one octave down, **and** the lower note's 3rd harmonic is present at 1.5 × f (Goertzel, peak within ±40 cents). Either clue alone lowered many correct notes. Now 36/36, 0 extra.
+   - Frets: round 5's rules (frets 0–5 free, crossing 0.3) put this riff low on the neck. `fretting.ts` is now a hand-position Viterbi:
+     - state = (candidate, index-finger fret h); the box is 4 frets, 5 when h ≤ 3
+     - shift cost 0.6 + 0.05/fret; the first placement costs 0.05 × (h − 1)
+     - crossing 0.1 per string; open strings +0.05 (+0.4 above fret 5); height 0.015 per fret above 5
+     - Tests: riff 1 (first position) and riff 2 (7th position) both come out exactly as the user fingers them.
+   - Verified: Node replay of the recording path (bar 1 from the click, every note and fret as in the tab); browser in-app recording via fake mic (same result); Android emulator upload (36 notes, 9 bars, tempo detected 128, 7th-position frets).
+10. Step 3 round 8 (2026-12-10): `BassRecording6.wav` + `basstabs5.txt` (same riff as round 7), recorded at 128 with the click. First result 31/36, drifting rhythm. Findings:
+   - **The player drifted to ~124 BPM against the 128 click** (+0.32 s late by bar 8). Recordings now use `fitPlayedTempo`: it searches ±10 % around the click tempo, keeps bar 1 from the click, and keeps the click tempo unless another fits with half the squared error. Takes 2–5 stay at 128; take 6 gets 124.5. Uploads use the same fit after `estimateTempo`, so the E-std baseline now detects exactly 100 (was 99).
+   - **Sympathetic open string:** the open D1 rang under D2/A2, so the lowest-period YIN read D1. A lower reading is now replaced by the plain reading only when it is an open-string pitch (`openPitches`), the attack added ≥ 6 dB at the plain pitch and not at the low one (`attackAddedAt`). Without the open-string condition, takes 1–3 regressed.
+   - Legato splits now track the plain reading (`m1`): the lowest reading locked on D1 hid a soft D3 (2 dB attack).
+   - Octave-leap rule: 9+ semitones from both neighbours (was 12); F3 sat 10 above G2.
+   - Android upload title: an opaque document id ("39") is no longer used as the song title (the field stays "Untitled"). The real fix needs a native ContentResolver query (open).
+   - Result: **every real take complete**: BR1–4 riff units 32/32 (extras 0/0/1/0), BR5 36/36, BR6 36/36, 0 extra; synthetic takes unchanged. Verified in Node (recording replay), in the browser (fake-mic recording and uploads, including both synthetic baselines) and on the Android emulator (upload of take 6: tempo 124, on the beat, correct frets, title "Untitled").
 
 ### Waiting for the user (do these first next session)
-- Re-test Audio → tab with **D standard bass, 432 Hz, key C** with the round-6 build (2026-12-10, 09:45). Keep the click on the speakers for the first take: that is how the app measures this PC's latency. Then ask the user to:
+- Re-test Audio → tab with **D standard bass, 432 Hz, key C** with the round-8 build (2026-12-10, ~10:35). Keep the click on the speakers for the first take: that is how the app measures this PC's latency. Then ask the user to:
   - raise the **input gain** until the meter sits in the green (their take peaked at −28 dBFS)
   - record **only the riff**, without the open-string check at the start, so the tempo and downbeat come from the riff
   - try **Sensitivity 3** if notes are missing

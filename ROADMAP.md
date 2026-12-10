@@ -63,6 +63,15 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - The added notes were string sounds, not played notes: the open G ringing when you lift a finger, a ringing string touched again, a string brushed by the plucking finger. The app now recognises and removes them, and keeps your fast galop notes.
   - The tab no longer slips by a 16th when you play slightly ahead of the click.
   - Checked on the Android emulator too. Your 4 takes: every riff note, 0–1 extra notes per take.
+- Checkpoint feedback round 7 (new riff, `basstabs4.txt`):
+  - All 36 notes are right. One F2 that the string played mostly as its octave is now recognised as F2.
+  - The app now chooses frets like a player: it keeps the hand in one position and plays everything it can from there, so this riff comes out in 7th position (G7 C9 F9…) and your first riff stays in first position.
+- Checkpoint feedback round 8 (same riff, new take):
+  - You played a little slower than the click (about 124 against 128). The app now follows the tempo you actually play, so the notes stay on the beat to the end.
+  - Your open D string ringing along under other notes no longer turns them into D1.
+  - A softly played note that follows without a fresh pluck is now caught.
+  - All 6 of your takes now come out complete.
+  - On Android, an uploaded file no longer becomes a song called "39".
 
 ## ⬜ Step 4: Editor engine (the core of the app)
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.

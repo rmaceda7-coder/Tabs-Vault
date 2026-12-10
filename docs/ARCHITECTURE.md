@@ -81,7 +81,7 @@ AudioBuffer (recording or decoded file)
 Transcriber.extract(sensitivity, range)   outputToNotesPoly(copies of the cache) → noteFramesToTime (cheap, repeatable)
   bass + single notes → detectMonoNotes (monoDetect.ts): attacks on the band-limited loudness
     envelope (30 ms window), pitch = median of yinLowest readings, legato splits, splitReplucks
-    (one-period envelope: galops) → dropStringNoise (open-string rings, touches, brushes)
+    (one-period envelope: galops) → fixOctaveLeaps (2nd-harmonic reads) → dropStringNoise (open-string rings, touches, brushes)
     → fillFromModel for unpitched attacks
   otherwise:
   → correctFundamentals (single notes only; fundamental.ts): YIN on the model input after each
@@ -91,13 +91,15 @@ Transcriber.extract(sensitivity, range)   outputToNotesPoly(copies of the cache)
   → rescaleNoteTimes(timeScale)     back to the original timeline
 timing:  recording → expected = findClickSync(take) (recorded click; clickSync.ts)
                      ?? lead + tv.latency (last measured) ?? lead + reported latency
-                     → alignToBeat (median offset on the 8th grid, then ±30 ms) ± gridShift
+                     → fitPlayedTempo (tempo ±10 % around the click; alignToBeat: median offset on the
+                       8th grid, then ±30 ms) ± gridShift
+         upload (auto tempo) → estimateTempo → fitPlayedTempo (same fine fit)
          upload    → estimateTempo (onset autocorrelation) + estimateGridOffset (first note = downbeat)
 buildTab()
   cleanupNotes   range, min amplitude/duration, merge re-detections, monophonic
   quantize       grid slots, chord grouping, mono: loudest per slot, chords: overtone filter
-  assignFrets    Viterbi over string/fret candidates: frets 0–5 free, 4-fret hand box, string crossings
-                 0.3/string, open strings slightly dearer once the hand is placed (tuned on the creator's riff)
+  assignFrets    Viterbi over (candidate, hand position h): 4-fret box (5 when h ≤ 3), position shifts
+                 0.6 + 0.05/fret, crossings 0.1/string, small open-string and height costs (tuned on 2 of the creator's riffs)
   songToTex      bars, ties (single notes), dotted values, triplet groups, \ks, \ts, \clef F4 for bass
   AlphaTexImporter → Score
 ```

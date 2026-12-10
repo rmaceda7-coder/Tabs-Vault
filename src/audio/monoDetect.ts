@@ -29,6 +29,8 @@ export interface MonoDetectOptions {
   replucks?: boolean
   /** dip-and-rise (dB) that counts as a re-pluck; default 4 */
   repluckDb?: number
+  /** open-string pitches (they can ring in sympathy under other notes) */
+  openPitches?: number[]
   /** loudness window (s); default 1.1 periods of the lowest note */
   envelopeSec?: number
   /** split notes where the pitch moves (legato); default true */
@@ -97,7 +99,7 @@ export function lowPass(pcm: Float32Array, sr: number, fc: number): Float32Array
  * not have a much deeper dip at 2× or 3× its period (those are about as deep), so this
  * does not pull correct notes down an octave. Returns Hz, or null if not periodic.
  */
-export function yinLowest(buf: Float32Array, sr: number, minHz: number, maxHz: number, threshold = 0.2): number | null {
+export function yinLowest(buf: Float32Array, sr: number, minHz: number, maxHz: number, threshold = 0.2, first?: { hz: number }): number | null {
   const maxLag = Math.min(Math.floor(sr / minHz), Math.floor(buf.length / 2))
   const minLag = Math.max(2, Math.floor(sr / maxHz))
   if (maxLag <= minLag + 2) return null
@@ -129,10 +131,69 @@ export function yinLowest(buf: Float32Array, sr: number, minHz: number, maxHz: n
     if (cmnd[t] < cmnd[t - 1] && cmnd[t] <= cmnd[t + 1] && cmnd[t] < cmnd[best] * 0.6 && cmnd[best] - cmnd[t] > 0.04) best = t
   }
   if (1 - cmnd[best] < 0.7) return null
+  if (first) first.hz = sr / tau
   const a = cmnd[best - 1], b = cmnd[best], c = cmnd[best + 1]
   const denom = a + c - 2 * b
   const shift = denom !== 0 ? (a - c) / (2 * denom) : 0
   return sr / (best + shift)
+}
+
+/** Magnitude (dB) of one frequency over a stretch of audio (Goertzel), Hann-windowed. */
+function toneDb(pcm: Float32Array, sr: number, from: number, to: number, hz: number): number {
+  const n = to - from
+  if (n < 32) return -120
+  const w = (2 * Math.PI * hz) / sr
+  let re = 0, im = 0
+  for (let i = 0; i < n; i++) {
+    const v = pcm[from + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)))
+    re += v * Math.cos(w * i); im += v * Math.sin(w * i)
+  }
+  return 20 * Math.log10(Math.sqrt(re * re + im * im) / n + 1e-12)
+}
+
+/** True when the attack at `t0` clearly added energy at `midi` (≥ 6 dB vs just before it). */
+function attackAddedAt(pcm: Float32Array, sr: number, t0: number, a4: number, midi: number): boolean {
+  const hz = a4 * Math.pow(2, (midi - 69) / 12)
+  const len = Math.max(Math.round(0.08 * sr), Math.ceil((4 * sr) / hz))
+  const before = Math.floor((t0 - 0.005) * sr) - len, after = Math.floor((t0 + 0.02) * sr)
+  if (before < 0 || after + len > pcm.length) return true
+  const peak = (from: number) => Math.max(...[-30, 0, 30].map((c) => toneDb(pcm, sr, from, from + len, hz * Math.pow(2, c / 1200))))
+  return peak(after) - peak(before) >= 6
+}
+
+/**
+ * True when a reading of `hz` is really the 2nd harmonic of the note an octave below.
+ * A bass with a weak fundamental can vibrate almost purely at twice its frequency (the
+ * creator's F2 on G-string 10 read as F3), but its 3rd harmonic still sounds at 1.5 × hz,
+ * where a real note at `hz` has nothing. Measured over the note (up to 0.4 s).
+ */
+function isOctaveTooHigh(pcm: Float32Array, sr: number, t0: number, t1: number, hz: number): boolean {
+  const from = Math.floor((t0 + 0.03) * sr), to = Math.min(pcm.length, Math.floor(Math.min(t1, t0 + 0.4) * sr))
+  if (to - from < (4 * sr) / hz) return false
+  // the note may sit up to ~40 cents off the rounded pitch: take the peak around each frequency
+  const peak = (f: number) => Math.max(...[-40, -20, 0, 20, 40].map((c) => toneDb(pcm, sr, from, to, f * Math.pow(2, c / 1200))))
+  const main = peak(hz)
+  const between = peak(hz * 1.5)
+  // the mid-octave partials of the lower note: within 26 dB of the reading
+  return between > main - 26
+}
+
+/**
+ * Octave errors in a line: a note that leaps 9+ semitones above both
+ * neighbours, would sit within a fourth of them an octave lower, and carries the lower
+ * note's 3rd harmonic. Both clues are needed: riffs are full of real octaves and fifths.
+ */
+function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4: number, minPitch: number): DetectedNote[] {
+  const pitched = notes.filter((n) => n.pitched)
+  for (let i = 0; i < pitched.length; i++) {
+    const n = pitched[i], prev = pitched[i - 1], next = pitched[i + 1]
+    const near = [prev, next].filter((m): m is DetectedNote => !!m).map((m) => m.pitch)
+    if (!near.length || n.pitch - 12 < minPitch) continue
+    if (Math.min(...near.map((p) => n.pitch - p)) < 9) continue
+    if (Math.min(...near.map((p) => Math.abs(n.pitch - 12 - p))) > 5) continue
+    if (isOctaveTooHigh(pcm, sr, n.start, n.start + n.duration, a4 * Math.pow(2, (n.pitch - 69) / 12))) n.pitch -= 12
+  }
+  return notes
 }
 
 function median(v: number[]) {
@@ -179,13 +240,17 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
   const minHz = a4 * Math.pow(2, (o.minPitch - 1.5 - 69) / 12)
   const maxHz = a4 * Math.pow(2, (o.maxPitch + 1.5 - 69) / 12)
   const win = Math.ceil((2.2 * sr) / minHz)
-  const readAt = (t: number): number | null => {
+  const toMidi = (hz: number) => 69 + 12 * Math.log2(hz / a4)
+  const opens = new Set(o.openPitches ?? [])
+  /** lowest-period reading and plain first-dip reading (they differ when a lower period wins) */
+  const readAt = (t: number): { m: number; m1: number } | null => {
     const from = Math.floor(t * sr)
     if (from < 0 || from + win > pcm.length) return null
-    const hz = yinLowest(pcm.subarray(from, from + win), sr, minHz, maxHz)
+    const first = { hz: 0 }
+    const hz = yinLowest(pcm.subarray(from, from + win), sr, minHz, maxHz, 0.2, first)
     if (hz === null) return null
-    const m = 69 + 12 * Math.log2(hz / a4)
-    return m >= o.minPitch - 0.5 && m <= o.maxPitch + 0.5 ? m : null
+    const m = toMidi(hz)
+    return m >= o.minPitch - 0.5 && m <= o.maxPitch + 0.5 ? { m, m1: toMidi(first.hz) } : null
   }
 
   const notes: DetectedNote[] = []
@@ -203,12 +268,12 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
     if (end - start < 0.03) end = Math.min(next, start + 0.03)
 
     // Readings from 25 ms after the attack (skip the pluck transient) to the end.
-    const readings: { t: number; m: number }[] = []
+    const readings: { t: number; m: number; m1: number }[] = []
     // Never read across the next attack (a still-ringing previous note would leak in).
     const lastRead = Math.min(end + 0.03, next - 0.005)
     for (let t = start + 0.025; t + win / sr <= lastRead && t < start + 4; t += 0.015) {
-      const m = readAt(t)
-      if (m !== null) readings.push({ t, m })
+      const r = readAt(t)
+      if (r !== null) readings.push({ t, ...r })
     }
     // Short notes (fast 16ths): no full-length window fits before the next attack. Use the
     // longest window that does; it can still read any note above its own lowest pitch.
@@ -224,7 +289,7 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
         const hz = yinLowest(pcm.subarray(from, from + w), sr, lo, maxHz)
         if (hz !== null) {
           const m = 69 + 12 * Math.log2(hz / a4)
-          if (m >= m0 - 0.5 && m <= o.maxPitch + 0.5) readings.push({ t, m })
+          if (m >= m0 - 0.5 && m <= o.maxPitch + 0.5) readings.push({ t, m, m1: m })
         }
         break
       }
@@ -239,11 +304,20 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
     let segStart = 0
     const flush = (from: number, to: number, t0: number, t1: number) => {
       const head = readings.slice(from, Math.min(to, from + 8)).map((r) => r.m)
-      notes.push({ pitch: Math.round(median(head)), start: t0, duration: Math.max(0.03, t1 - t0), amplitude, pitched: true, legato: from > 0, rise: from > 0 ? 0 : rises[k] })
+      let pitch = Math.round(median(head))
+      // A lower period won over the plain reading (pitch p1 a harmonic above). Real when the
+      // played note lacks its fundamental; wrong when an open string rings underneath in
+      // sympathy (only open strings do: D2 and A2 over a ringing D1 repeat at D1's period). By what the
+      // attack added: a plucked note jumps in energy at its own pitch.
+      const p1 = Math.round(median(readings.slice(from, Math.min(to, from + 8)).map((r) => r.m1)))
+      if (opens.has(pitch) && p1 - pitch >= 7 && p1 <= o.maxPitch && attackAddedAt(pcm, sr, t0, a4, p1) && !attackAddedAt(pcm, sr, t0, a4, pitch)) pitch = p1
+      notes.push({ pitch, start: t0, duration: Math.max(0.03, t1 - t0), amplitude, pitched: true, legato: from > 0, rise: from > 0 ? 0 : rises[k] })
     }
-    let current = Math.round(median(readings.slice(0, Math.min(readings.length, 4)).map((r) => r.m)))
+    // pitch changes are tracked on the plain reading: the lowest-period reading can lock onto an
+    // open string ringing in sympathy (D1 under A2), which hides real changes
+    let current = Math.round(median(readings.slice(0, Math.min(readings.length, 4)).map((r) => r.m1)))
     for (let i = 1; i + 2 < readings.length; i++) {
-      const a = Math.round(readings[i].m), b = Math.round(readings[i + 1].m), c = Math.round(readings[i + 2].m)
+      const a = Math.round(readings[i].m1), b = Math.round(readings[i + 1].m1), c = Math.round(readings[i + 2].m1)
       // three readings in a row (45 ms) on another note, not an octave/fifth glitch of the current one
       if (o.split !== false && a === b && b === c && a !== current && ![12, 19, 24, -12].includes(a - current)) {
         flush(segStart, i, segStart === 0 ? start : readings[segStart].t - 0.01, readings[i].t - 0.01)
@@ -253,7 +327,8 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
     }
     flush(segStart, readings.length, segStart === 0 ? start : readings[segStart].t - 0.01, end)
   }
-  return o.replucks === false ? notes : splitReplucks(notes, band, sr, a4, o.repluckDb ?? 4)
+  const split = o.replucks === false ? notes : splitReplucks(notes, band, sr, a4, o.repluckDb ?? 4)
+  return fixOctaveLeaps(split, pcm, sr, a4, o.minPitch)
 }
 
 /**

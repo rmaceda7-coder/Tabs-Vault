@@ -12,7 +12,7 @@ import { pickFiles, safeFileName, saveBytes } from '../platform/files'
 import { KEYS } from '../audio/toTex'
 import { referenceCents } from '../audio/pitch'
 import { buildTab, instrumentRange, type BuiltTab } from '../audio/buildTab'
-import { alignToBeat, estimateGridOffset, estimateTempo, type RawNote } from '../audio/notes'
+import { estimateGridOffset, estimateTempo, fitPlayedTempo, type RawNote } from '../audio/notes'
 import { Recorder } from '../audio/recorder'
 import { correctFundamentals } from '../audio/fundamental'
 import { detectMonoNotes, dropStringNoise, fillFromModel } from '../audio/monoDetect'
@@ -155,7 +155,7 @@ export function AudioImport() {
     if (r.bass && monoRef.current && modelInput.current) {
       // Bass lines: the waveform detector (attacks + YIN) is far more reliable than the model
       // on a single low string. Attacks it can't pitch borrow the model's note.
-      const detected = detectMonoNotes(modelInput.current, MODEL_SAMPLE_RATE, { ...r, riseDb: RISE_DB[sens] })
+      const detected = detectMonoNotes(modelInput.current, MODEL_SAMPLE_RATE, { ...r, riseDb: RISE_DB[sens], openPitches: r.tuning })
       notes = fillFromModel(dropStringNoise(detected, r.tuning), notes)
     } else if (r.bass) {
       // The model is least confident in its lowest octave, where a bass (especially one tuned
@@ -212,10 +212,15 @@ export function AudioImport() {
     const shift = (t: number) => (gridShift * 60) / t / grid
     if (source.recorded) {
       const t = source.recorded.bpm
-      return { bpm: t, origin: alignToBeat(playable, t, grid, source.recorded.origin) + shift(t), estimated: false }
+      // the tempo the player actually held (the click is the target; players drift)
+      const played = fitPlayedTempo(playable, t, source.recorded.origin, grid)
+      return { bpm: played.bpm, origin: played.origin + shift(played.bpm), estimated: played.bpm !== t }
     }
-    const tempo = bpm ?? estimateTempo(playable) ?? 100
-    return { bpm: tempo, origin: estimateGridOffset(playable, tempo, grid) + shift(tempo), estimated: bpm === null }
+    if (bpm !== null) return { bpm, origin: estimateGridOffset(playable, bpm, grid) + shift(bpm), estimated: false }
+    // detected tempo, then the same fine fit as recordings (tempo ±10 %, grid on the 8ths)
+    const rough = estimateTempo(playable) ?? 100
+    const fitted = fitPlayedTempo(playable, rough, estimateGridOffset(playable, rough, grid), grid)
+    return { bpm: fitted.bpm, origin: fitted.origin + shift(fitted.bpm), estimated: true }
   }, [raw, source, bpm, grid, gridShift, range.minPitch, range.maxPitch])
 
   const built: BuiltTab | null = useMemo(() => {
@@ -327,8 +332,12 @@ export function AudioImport() {
       setError('This file is longer than 10 minutes. Please trim it to the part you want to transcribe.')
       return
     }
-    if (!title) setTitle(f.name.replace(/\.[^.]+$/, ''))
-    await analyze({ buffer, label: f.name.replace(/\.[^.]+$/, ''), recorded: null })
+    // Android's picker can hand back an opaque document id ("39") instead of the file name:
+    // leave the title empty then (shown as "Untitled") rather than naming the song "39".
+    const base = f.name.replace(/\.[^.]+$/, '')
+    const readable = /[A-Za-z]/.test(base)
+    if (!title && readable) setTitle(base)
+    await analyze({ buffer, label: readable ? base : 'Audio file', recorded: null })
   }
 
   // ---- A/B playback ----

@@ -65,6 +65,8 @@ const takes = [
   { name: 'BassRecording2', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 },
   { name: 'BassRecording3', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 },
   { name: 'BassRecording4', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 },
+  { name: 'BassRecording5', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // new riff (basstabs4.txt)
+  { name: 'BassRecording6', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // same riff (basstabs5.txt)
   { name: 'dstd-bass-C-432-132bpm', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 1, maxExtra: 0 },
   { name: 'bass-line-100bpm', tuning: 'Bass 4 Standard (E)', minMatch: 1, maxExtra: 0.06 },
 ]
@@ -78,7 +80,7 @@ describe('waveform detector on real and synthetic takes', () => {
       const wav = readWav(DIR + t.name + '.wav')
       const { pcm, rate } = modelInput(wav.pcm, wav.sr, a4)
       const [minPitch, maxPitch] = RANGES[t.tuning]
-      const det = detectMonoNotes(pcm, SR, { minPitch, maxPitch, split: process.env.SPLIT !== '0', riseDb: Number(process.env.RISE ?? 5), envelopeSec: process.env.ENV ? Number(process.env.ENV) : undefined, lookback: process.env.LOOK ? Number(process.env.LOOK) : undefined, replucks: process.env.REP !== '0', repluckDb: process.env.DIP ? Number(process.env.DIP) : undefined })
+      const det = detectMonoNotes(pcm, SR, { minPitch, maxPitch, openPitches: OPEN[t.tuning], split: process.env.SPLIT !== '0', riseDb: Number(process.env.RISE ?? 5), envelopeSec: process.env.ENV ? Number(process.env.ENV) : undefined, lookback: process.env.LOOK ? Number(process.env.LOOK) : undefined, replucks: process.env.REP !== '0', repluckDb: process.env.DIP ? Number(process.env.DIP) : undefined })
       const raw = (process.env.NOISE === '0' ? (x: typeof det) => x : (x: typeof det) => dropStringNoise(x, OPEN[t.tuning]))(det)
         .filter((n) => n.pitched)
         .map((n) => ({ ...n, start: n.start * rate, duration: n.duration * rate }))
@@ -113,12 +115,12 @@ describe('in-app recording path (tempo and bar 1 from the metronome)', () => {
     if (name === 'BassRecording2') expect(Math.abs(sync!.origin - 0.42)).toBeLessThan(0.02)
 
     const { pcm, rate } = modelInput(wav.pcm, wav.sr, 432)
-    const raw = dropStringNoise(detectMonoNotes(pcm, SR, { minPitch: 26, maxPitch: 61, riseDb: 5 }), [41, 36, 31, 26])
+    const raw = dropStringNoise(detectMonoNotes(pcm, SR, { minPitch: 26, maxPitch: 61, riseDb: 5, openPitches: [41, 36, 31, 26] }), [41, 36, 31, 26])
       .filter((n) => n.pitched)
       .map((n) => ({ pitch: n.pitch, start: n.start * rate, duration: n.duration * rate, amplitude: n.amplitude, legato: n.legato }))
     const N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-    const show = (origin: number) => {
-      const t = buildTab(raw, { title: 't', tuning: 'Bass 4 D Standard (D G C F)', monophonic: true, bpm: 128, origin, beatsPerBar: 4, beatValue: 4, slotsPerBeat: 4, minAmplitude: 0.15 })
+    const show = (origin: number, bpm = 128) => {
+      const t = buildTab(raw, { title: 't', tuning: 'Bass 4 D Standard (D G C F)', monophonic: true, bpm, origin, beatsPerBar: 4, beatValue: 4, slotsPerBeat: 4, minAmplitude: 0.15 })
       const bars = t.score.tracks[0].staves[0].bars.map((b) => b.voices[0].beats.map((x) =>
         x.isRest ? 'r' + x.duration : (x.notes[0].isTieDestination ? '~' : N[x.notes[0].realValue % 12] + (Math.floor(x.notes[0].realValue / 12) - 1) + '(' + 'DGCF'[x.notes[0].string - 1] + x.notes[0].fret + ')') + '/' + x.duration).join(' '))
       return bars
@@ -126,11 +128,13 @@ describe('in-app recording path (tempo and bar 1 from the metronome)', () => {
     console.log('detected (L = legato split):', raw.filter((n) => n.start > 2 && n.start < 7.6).map((n) => `${n.start.toFixed(2)}:${N[n.pitch % 12]}${Math.floor(n.pitch / 12) - 1}${(n as { legato?: boolean }).legato ? "L" : ""}~a${n.amplitude.toFixed(2)}`).join(' '))
     console.log('OLD origin 0.15 (reported latency):\n  ' + show(0.15).slice(0, 4).join('\n  '))
     // as the app does: nudge the grid (±80 ms) to where the notes actually landed
-    const { alignToBeat } = await import('./notes')
-    const origin = alignToBeat(raw, 128, 4, sync!.origin)
-    const fixed = show(origin)
+    const { fitPlayedTempo } = await import('./notes')
+    const played = fitPlayedTempo(raw, 128, sync!.origin, 4)
+    const origin = played.origin
+    console.log('played tempo', played.bpm)
+    const fixed = show(origin, played.bpm)
     console.log('CLICK origin ' + sync!.origin.toFixed(3) + ' refined ' + origin.toFixed(3) + ':\n  ' + fixed.join('\n  '))
     // the riff starts on beat 1 of bar 2 (bar 1 is the bar the player waits)
-    expect(fixed[1].startsWith('B1')).toBe(true)
+    if (!['BassRecording5', 'BassRecording6'].includes(name)) expect(fixed[1].startsWith('B1')).toBe(true)
   })
 })
