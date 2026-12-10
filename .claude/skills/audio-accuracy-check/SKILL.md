@@ -49,6 +49,9 @@ For chords, compare sorted pitch lists joined with commas instead of single valu
 In-app recording replay: copy the take to `public/__test-x.wav` and use the fake-mic recipe from `browser-e2e`, but start the buffer **0.1 s** before `__tvBarStart` (the take's own lead-in), so the click inside it reproduces the real latency.
 
 Real takes, session 2 end (Node, whole take, sensitivity 2): BR1–BR4 every riff unit; extras 0/0/1/0; galop notes 20/22/22/19. BR5 (second riff, 7th position): 36/36, 0 extra, frets exact. BR6 (same riff, played ~124 against a 128 click, sympathetic open D): 36/36, 0 extra; recording replay at the fitted 124.5. G♯1 runs are `flexible` (the creator plays a galop: 6+ notes is right).
+Round 9 (2026-12-10):
+- BR7 (riff 2 twice, ~130 then ~140, click off): 72/72, 0 extra, 7th position throughout. `tempoTakes.test.ts` asserts markings at bars [1, 9] (129, 147) and at least 70/72 on the beat (two A2s were played a 16th late).
+- BR8 (riff 1 ×4, steady 132): 32/32, 0 extra.
 Also run the take on the **Android emulator** (upload from /sdcard/Download): the creator asked for this on every change.
 
 Fast check without the browser: `npx vitest run src/audio/realTakes.test.ts --reporter=verbose` scores the waveform detector on every `.test-audio/<name>.wav` that has a `<name>.json` (`{ a4, notes, from?, to? }`). Env `RISE=<dB>` tries another attack threshold, and `SPLIT=0` turns legato splitting off.

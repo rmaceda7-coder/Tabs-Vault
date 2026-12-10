@@ -94,6 +94,8 @@ timing:  recording → expected = findClickSync(take) (recorded click; clickSync
                      → fitPlayedTempo (tempo ±10 % around the click; alignToBeat: median offset on the
                        8th grid, then ±30 ms) ± gridShift
          upload (auto tempo) → estimateTempo → fitPlayedTempo (same fine fit)
+         then (all but a typed tempo) mapTempo (tempoMap.ts): trackBeats (DP, tempo may move) → warp
+         (time → beats; buildTab quantizes in beats) + tempoSections (\tempo markings per bar)
          upload    → estimateTempo (onset autocorrelation) + estimateGridOffset (first note = downbeat)
 buildTab()
   cleanupNotes   range, min amplitude/duration, merge re-detections, monophonic

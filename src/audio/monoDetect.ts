@@ -183,17 +183,36 @@ function isOctaveTooHigh(pcm: Float32Array, sr: number, t0: number, t1: number, 
  * neighbours, would sit within a fourth of them an octave lower, and carries the lower
  * note's 3rd harmonic. Both clues are needed: riffs are full of real octaves and fifths.
  */
-function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4: number, minPitch: number): DetectedNote[] {
-  const pitched = notes.filter((n) => n.pitched)
+function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4: number, minPitch: number, maxPitch: number, opens: Set<number> = new Set()): DetectedNote[] {
+  // neighbours as the player hears them: skip the open-string ring between two notes that
+  // dropStringNoise removes later (take 8: F2 read as F1 next to a 0.1 s open G1)
+  const pitched = notes.filter((n) => n.pitched && !(n.legato && opens.has(n.pitch) && n.duration < 0.13))
   for (let i = 0; i < pitched.length; i++) {
     const n = pitched[i], prev = pitched[i - 1], next = pitched[i + 1]
     const near = [prev, next].filter((m): m is DetectedNote => !!m).map((m) => m.pitch)
-    if (!near.length || n.pitch - 12 < minPitch) continue
-    if (Math.min(...near.map((p) => n.pitch - p)) < 9) continue
-    if (Math.min(...near.map((p) => Math.abs(n.pitch - 12 - p))) > 5) continue
-    if (isOctaveTooHigh(pcm, sr, n.start, n.start + n.duration, a4 * Math.pow(2, (n.pitch - 69) / 12))) n.pitch -= 12
+    if (!near.length) continue
+    const hz = a4 * Math.pow(2, (n.pitch - 69) / 12)
+    // read an octave too high: leaps up away from both neighbours, fits an octave down
+    if (n.pitch - 12 >= minPitch && Math.min(...near.map((p) => n.pitch - p)) >= 9 &&
+        Math.min(...near.map((p) => Math.abs(n.pitch - 12 - p))) <= 5 &&
+        isOctaveTooHigh(pcm, sr, n.start, n.start + n.duration, hz)) { n.pitch -= 12; continue }
+    // read an octave too low: leaps down away from both neighbours, fits an octave up,
+    // and lacks the 3rd harmonic every real note at this pitch has (3 × f)
+    if (n.pitch + 12 <= maxPitch && Math.min(...near.map((p) => p - n.pitch)) >= 7 &&
+        Math.min(...near.map((p) => Math.abs(n.pitch + 12 - p))) <= 5 &&
+        isOctaveTooLow(pcm, sr, n.start, n.start + n.duration, hz)) n.pitch += 12
   }
   return notes
+}
+
+/** True when a reading of `hz` is really the note an octave up: no energy at 3 × hz. */
+function isOctaveTooLow(pcm: Float32Array, sr: number, t0: number, t1: number, hz: number): boolean {
+  const from = Math.floor((t0 + 0.03) * sr), to = Math.min(pcm.length, Math.floor(Math.min(t1, t0 + 0.4) * sr))
+  if (to - from < (4 * sr) / hz) return false
+  const peak = (f: number) => Math.max(...[-40, -20, 0, 20, 40].map((c) => toneDb(pcm, sr, from, to, f * Math.pow(2, c / 1200))))
+  // against the stronger of 2 × and 4 × hz: on this bass the octave note's own fundamental is
+  // often weak next to its 2nd harmonic (take 8: F2 read as F1, C3 43 dB under F3)
+  return peak(hz * 3) < Math.max(peak(hz * 2), peak(hz * 4)) - 26
 }
 
 function median(v: number[]) {
@@ -311,6 +330,13 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
       // attack added: a plucked note jumps in energy at its own pitch.
       const p1 = Math.round(median(readings.slice(from, Math.min(to, from + 8)).map((r) => r.m1)))
       if (opens.has(pitch) && p1 - pitch >= 7 && p1 <= o.maxPitch && attackAddedAt(pcm, sr, t0, a4, p1) && !attackAddedAt(pcm, sr, t0, a4, pitch)) pitch = p1
+      // the plain reading moved (a harmonic settling onto the fundamental) but the note did not:
+      // one note, not a legato pair (take 7: A1 heard as A1 + A1 0.1 s apart)
+      const last = notes[notes.length - 1]
+      if (from > 0 && last && last.pitch === pitch && Math.abs(last.start + last.duration - t0) < 0.02) {
+        last.duration = Math.max(0.03, t1 - last.start)
+        return
+      }
       notes.push({ pitch, start: t0, duration: Math.max(0.03, t1 - t0), amplitude, pitched: true, legato: from > 0, rise: from > 0 ? 0 : rises[k] })
     }
     // pitch changes are tracked on the plain reading: the lowest-period reading can lock onto an
@@ -328,7 +354,7 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
     flush(segStart, readings.length, segStart === 0 ? start : readings[segStart].t - 0.01, end)
   }
   const split = o.replucks === false ? notes : splitReplucks(notes, band, sr, a4, o.repluckDb ?? 4)
-  return fixOctaveLeaps(split, pcm, sr, a4, o.minPitch)
+  return fixOctaveLeaps(split, pcm, sr, a4, o.minPitch, o.maxPitch, opens)
 }
 
 /**

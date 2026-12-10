@@ -73,6 +73,23 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - All 6 of your takes now come out complete.
   - On Android, an uploaded file no longer becomes a song called "39".
 
+## ✅ Step 3b: Automatic tempo and tempo changes (built 2026-12-10, tested on your takes 7–8, awaiting your re-test)
+**Why:** "sometimes the tempo can be different due to song dynamics". One tempo per take is not enough for real songs or free playing.
+- Beat tracking through the whole take; the tab rhythm follows the beat even when the tempo moves.
+- Real tempo changes (sections, speed-ups) are written into the tab as tempo markings at the bar where they happen. Small human drift stays as one tempo.
+- "Tempo: Auto" for recordings (no click, play freely). With the click, bar 1 still comes from the click.
+- Tested on synthetic takes with known tempo jumps and accelerando, plus the creator's takes `BassRecording7/8` (tempo change / speed-up).
+- **Checkpoint:** a take with a slow and a fast section becomes a tab with a tempo change at the right bar, notes on the beat in both sections.
+- Round 9 (creator's takes, 2026-12-10):
+  - `BassRecording7`: riff 2, ~130 then ~140, click off → 72/72 notes, ♩=129 then ♩=147 at bar 9, frets in 7th position throughout.
+  - `BassRecording8`: riff 1 ×4 → 32/32, steady 132.
+  - Fixed:
+    - the hand drifting to 2nd position at the end of a song
+    - doubled A1s (legato split on a harmonic)
+    - one F2 read as F1
+    - the title kept from the previous file
+  - Awaiting the creator's re-test with the 13:21 build.
+
 ## ⬜ Step 4: Editor engine (the core of the app)
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.
 - Editing model over alphaTab's Score: a cursor (track → bar → beat → string), commands and an undo/redo stack.

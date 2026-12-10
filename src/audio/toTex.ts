@@ -27,6 +27,8 @@ export interface TexSong {
   slotsPerBeat: 3 | 4
   /** alphaTex key signature: 'C', 'Bb', 'F#', or minor keys as 'Aminor' */
   keySignature?: string
+  /** tempo markings inside the song: from bar index `bar` (0-based, > 0) on, play at `bpm` */
+  tempoChanges?: { bar: number; bpm: number }[]
   track: TexTrack
 }
 
@@ -151,5 +153,8 @@ export function songToTex(s: TexSong): string {
   if (t.bass) header.push(`${BS}clef F4`)
   const ks = s.keySignature ? `${BS}ks ${s.keySignature} ` : ''
   const ts = ks + `${BS}ts ${s.beatsPerBar} ${s.beatValue} `
+  for (const c of s.tempoChanges ?? []) {
+    if (c.bar > 0 && c.bar < bars.length) bars[c.bar] = `${BS}tempo ${Math.round(c.bpm)} ` + bars[c.bar]
+  }
   return header.join('\n') + '\n' + ts + bars.join(' | ')
 }

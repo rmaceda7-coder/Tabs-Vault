@@ -155,7 +155,10 @@ export function assignFrets(events: number[][], o: FretOptions): { positions: Fr
         for (const { h, stretch } of hands) {
           // first placement: like moving there from first position; then every shift is costly
           const shift = p.h === 0 ? SHIFT_PER_FRET * (h - 1) : h !== p.h ? SHIFT + SHIFT_PER_FRET * Math.abs(h - p.h) : 0
-          offer(ci, h, p.cost + base + stretch + crossing + shift + HEIGHT * Math.max(0, h - 5), pi)
+          // height is paid when the hand moves there, not on every note: a player who sits in
+          // 7th position stays there to the end of the song (take 7 drifted to 2nd position)
+          const height = h !== p.h ? HEIGHT * Math.max(0, h - 5) : 0
+          offer(ci, h, p.cost + base + stretch + crossing + shift + height, pi)
         }
       })
     })

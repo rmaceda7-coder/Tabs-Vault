@@ -67,6 +67,8 @@ const takes = [
   { name: 'BassRecording4', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 },
   { name: 'BassRecording5', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // new riff (basstabs4.txt)
   { name: 'BassRecording6', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // same riff (basstabs5.txt)
+  { name: 'BassRecording7', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 twice, ~130 then ~140, no click (basstabs6.txt)
+  { name: 'BassRecording8', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 1 x4 (basstabs7.txt)
   { name: 'dstd-bass-C-432-132bpm', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 1, maxExtra: 0 },
   { name: 'bass-line-100bpm', tuning: 'Bass 4 Standard (E)', minMatch: 1, maxExtra: 0.06 },
 ]
@@ -119,8 +121,8 @@ describe('in-app recording path (tempo and bar 1 from the metronome)', () => {
       .filter((n) => n.pitched)
       .map((n) => ({ pitch: n.pitch, start: n.start * rate, duration: n.duration * rate, amplitude: n.amplitude, legato: n.legato }))
     const N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-    const show = (origin: number, bpm = 128) => {
-      const t = buildTab(raw, { title: 't', tuning: 'Bass 4 D Standard (D G C F)', monophonic: true, bpm, origin, beatsPerBar: 4, beatValue: 4, slotsPerBeat: 4, minAmplitude: 0.15 })
+    const show = (origin: number, bpm = 128, map?: { warp: (t: number) => number; changes: { bar: number; bpm: number }[] }) => {
+      const t = buildTab(raw, { title: 't', tuning: 'Bass 4 D Standard (D G C F)', monophonic: true, bpm, origin, beatsPerBar: 4, beatValue: 4, slotsPerBeat: 4, minAmplitude: 0.15, warp: map?.warp, tempoChanges: map?.changes })
       const bars = t.score.tracks[0].staves[0].bars.map((b) => b.voices[0].beats.map((x) =>
         x.isRest ? 'r' + x.duration : (x.notes[0].isTieDestination ? '~' : N[x.notes[0].realValue % 12] + (Math.floor(x.notes[0].realValue / 12) - 1) + '(' + 'DGCF'[x.notes[0].string - 1] + x.notes[0].fret + ')') + '/' + x.duration).join(' '))
       return bars
@@ -131,8 +133,13 @@ describe('in-app recording path (tempo and bar 1 from the metronome)', () => {
     const { fitPlayedTempo } = await import('./notes')
     const played = fitPlayedTempo(raw, 128, sync!.origin, 4)
     const origin = played.origin
-    console.log('played tempo', played.bpm)
-    const fixed = show(origin, played.bpm)
+    // as the app does: the tempo map from bar 1
+    const { mapTempo } = await import('./tempoMap')
+    const map = mapTempo(raw, { bpm: played.bpm, origin, beatsPerBar: 4 })
+    console.log('played tempo', played.bpm, 'map', map.bpm, 'changes', JSON.stringify(map.changes))
+    // the creator's takes are steady: no tempo markings
+    expect(map.changes).toEqual([])
+    const fixed = show(origin, map.bpm, map)
     console.log('CLICK origin ' + sync!.origin.toFixed(3) + ' refined ' + origin.toFixed(3) + ':\n  ' + fixed.join('\n  '))
     // the riff starts on beat 1 of bar 2 (bar 1 is the bar the player waits)
     if (!['BassRecording5', 'BassRecording6'].includes(name)) expect(fixed[1].startsWith('B1')).toBe(true)

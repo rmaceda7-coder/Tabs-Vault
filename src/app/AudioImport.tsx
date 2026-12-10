@@ -17,6 +17,7 @@ import { Recorder } from '../audio/recorder'
 import { correctFundamentals } from '../audio/fundamental'
 import { detectMonoNotes, dropStringNoise, fillFromModel } from '../audio/monoDetect'
 import { findClickSync } from '../audio/clickSync'
+import { mapTempo } from '../audio/tempoMap'
 
 /** Last measured speaker → mic round-trip latency (seconds), for takes without an audible click. */
 const LATENCY_KEY = 'tv.latency'
@@ -31,7 +32,8 @@ interface Source {
   buffer: AudioBuffer
   label: string
   /** recordings know their tempo and grid start; uploads are estimated */
-  recorded: { bpm: number; origin: number } | null
+  /** in-app recording: metronome tempo, bar 1, and whether the click played during the take */
+  recorded: { bpm: number; origin: number; click: boolean } | null
 }
 
 /** Bass single notes: how big a jump in loudness (dB) counts as a new note, per Sensitivity. */
@@ -79,6 +81,8 @@ type Phase = { name: 'setup' } | { name: 'countIn'; beat: number } | { name: 're
 export function AudioImport() {
   const { go, bands, refresh } = useApp()
   const [title, setTitle] = useState('')
+  // the title last taken from a file name: a new file replaces it, a typed title is kept
+  const autoTitle = useRef('')
   const [bandId, setBandId] = useState('')
   const [initial] = useState(loadSetup)
   const [tuning, setTuning] = useState(initial.tuning)
@@ -210,18 +214,25 @@ export function AudioImport() {
     if (!raw || !source) return null
     const playable = raw.filter((n) => n.pitch >= range.minPitch && n.pitch <= range.maxPitch && n.amplitude >= 0.15)
     const shift = (t: number) => (gridShift * 60) / t / grid
-    if (source.recorded) {
-      const t = source.recorded.bpm
-      // the tempo the player actually held (the click is the target; players drift)
-      const played = fitPlayedTempo(playable, t, source.recorded.origin, grid)
-      return { bpm: played.bpm, origin: played.origin + shift(played.bpm), estimated: played.bpm !== t }
+    const [beatsPerBar] = TIME_SIGS[timeSig]
+    // Tempo map: follow the beat from bar 1 (tempo changes become markings in the tab).
+    const mapped = (b: number, origin: number, estimated: boolean) => {
+      const m = mapTempo(playable, { bpm: b, origin, beatsPerBar })
+      return { bpm: m.bpm, origin, estimated, warp: m.warp, tempoChanges: m.changes }
     }
+    if (source.recorded) {
+      // with the click, its tempo is the target; without it, the tempo comes from the playing
+      const t = source.recorded.click ? source.recorded.bpm : (estimateTempo(playable) ?? source.recorded.bpm)
+      const played = fitPlayedTempo(playable, t, source.recorded.origin, grid)
+      return mapped(played.bpm, played.origin + shift(played.bpm), played.bpm !== source.recorded.bpm)
+    }
+    // a tempo typed by the user: one fixed tempo
     if (bpm !== null) return { bpm, origin: estimateGridOffset(playable, bpm, grid) + shift(bpm), estimated: false }
-    // detected tempo, then the same fine fit as recordings (tempo ±10 %, grid on the 8ths)
+    // detected tempo, the fine fit, then the tempo map
     const rough = estimateTempo(playable) ?? 100
     const fitted = fitPlayedTempo(playable, rough, estimateGridOffset(playable, rough, grid), grid)
-    return { bpm: fitted.bpm, origin: fitted.origin + shift(fitted.bpm), estimated: true }
-  }, [raw, source, bpm, grid, gridShift, range.minPitch, range.maxPitch])
+    return mapped(fitted.bpm, fitted.origin + shift(fitted.bpm), true)
+  }, [raw, source, bpm, grid, gridShift, timeSig, range.minPitch, range.maxPitch])
 
   const built: BuiltTab | null = useMemo(() => {
     if (!raw || !timing) return null
@@ -231,6 +242,8 @@ export function AudioImport() {
         title: title.trim() || source?.label || 'Audio take', tuning, monophonic,
         bpm: timing.bpm, origin: timing.origin, beatsPerBar, beatValue, slotsPerBeat: grid, minAmplitude: 0.15,
         keySignature: keySig,
+        warp: 'warp' in timing ? timing.warp : undefined,
+        tempoChanges: 'tempoChanges' in timing ? timing.tempoChanges : undefined,
       })
     } catch (e) {
       console.error(e)
@@ -312,7 +325,7 @@ export function AudioImport() {
     if (sync) localStorage.setItem(LATENCY_KEY, String(sync.latency))
     const known = Number(localStorage.getItem(LATENCY_KEY))
     const origin = sync ? sync.origin : known > 0 ? take.lead + known : take.origin
-    await analyze({ buffer: monoBuffer(take.samples, take.sampleRate), label: 'Recording', recorded: { bpm: recBpm, origin } })
+    await analyze({ buffer: monoBuffer(take.samples, take.sampleRate), label: 'Recording', recorded: { bpm: recBpm, origin, click } })
   }
 
   // ---- upload ----
@@ -336,7 +349,10 @@ export function AudioImport() {
     // leave the title empty then (shown as "Untitled") rather than naming the song "39".
     const base = f.name.replace(/\.[^.]+$/, '')
     const readable = /[A-Za-z]/.test(base)
-    if (!title && readable) setTitle(base)
+    if (!title || title === autoTitle.current) {
+      autoTitle.current = readable ? base : ''
+      setTitle(autoTitle.current)
+    }
     await analyze({ buffer, label: readable ? base : 'Audio file', recorded: null })
   }
 
@@ -564,6 +580,12 @@ export function AudioImport() {
                       <button className="mini" title="Double tempo" onClick={() => setBpm(Math.round(timing.bpm * 2))}>2×</button>
                       {timing.estimated && <span className="muted">(detected)</span>}
                     </>
+                  )}
+                  {source?.recorded && timing.estimated && <span className="muted">(as played)</span>}
+                  {'tempoChanges' in timing && timing.tempoChanges && timing.tempoChanges.length > 0 && (
+                    <span className="muted tempo-changes" title="Tempo markings written into the tab">
+                      then {timing.tempoChanges.map((c) => `bar ${c.bar + 1}: ${c.bpm}`).join(' · ')}
+                    </span>
                   )}
                 </span>
               )}

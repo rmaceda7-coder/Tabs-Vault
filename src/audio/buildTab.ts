@@ -19,6 +19,14 @@ export interface TabSettings {
   minAmplitude: number
   /** alphaTex key signature, e.g. 'C' */
   keySignature?: string
+  /**
+   * Tempo map: musical position (beats from bar 1) of a time in seconds. When given, notes
+   * are placed by beats instead of by clock time (`bpm` is then the first bar's tempo and
+   * `origin` is ignored), so the rhythm stays right when the tempo moves.
+   */
+  warp?: (t: number) => number
+  /** tempo markings inside the song (bar index > 0) */
+  tempoChanges?: { bar: number; bpm: number }[]
 }
 
 export { noteNameToMidi }
@@ -40,6 +48,15 @@ export interface BuiltTab {
 
 export function buildTab(raw: RawNote[], s: TabSettings): BuiltTab {
   const r = instrumentRange(s.tuning)
+  if (s.warp) {
+    // place notes in musical time: seconds at the first bar's tempo, bar 1 at 0
+    const w = s.warp, spb = 60 / s.bpm
+    raw = raw.map((n) => {
+      const a = w(n.start) * spb
+      return { ...n, start: a, duration: Math.max(0.01, w(n.start + n.duration) * spb - a) }
+    })
+    s = { ...s, origin: 0 }
+  }
   const clean = cleanupNotes(raw, {
     minPitch: r.minPitch,
     maxPitch: r.maxPitch,
@@ -56,6 +73,7 @@ export function buildTab(raw: RawNote[], s: TabSettings): BuiltTab {
     beatValue: s.beatValue,
     slotsPerBeat: s.slotsPerBeat,
     keySignature: s.keySignature,
+    tempoChanges: s.tempoChanges,
     track: {
       name: r.bass ? 'Bass' : 'Guitar',
       tuning: r.tuning,

@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-10, session 2 (audio rounds 2–8 from the user's real takes; Step 4 not started).
+Last updated: 2026-12-10, session 2 (audio rounds 2–8, Step 3b tempo map built, round 9 on takes 7–8; Step 4 not started).
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -32,6 +32,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 1 | Native shell: Tauri for Windows (MSI + NSIS) and Android (APK) | ✅ done, tested by user on PC + phone |
 | 2 | File storage, crash safety, history, migration, `.tabsvault` backup/restore | ✅ done, tested by user |
 | 3 | Audio → tab (record / upload) | ✅ built; **round 8: every real take exact, played tempo followed, awaiting re-test** |
+| 3b | Automatic tempo + tempo changes (tempo map) | ✅ built; **round 9: creator takes 7–8 exact (129 → 147 at bar 9), awaiting re-test** |
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ⏳ next |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ⬜ |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
@@ -39,7 +40,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
 | 9 | Release: signed Windows installer + signed Android APK, beta round | ⬜ |
 
-**Test suite:** 70 unit tests (Vitest), all passing (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
+**Test suite:** 79 unit tests (Vitest), all passing (`npm test`). `src/audio/realTakes.test.ts` scores the recordings in `.test-audio` and skips when they are absent.
 
 ### User feedback log (chronological)
 1. Step 1: speed slider moved the whole toolbar (label width changed), so the slider labels are now fixed width. A **volume** slider was added.
@@ -119,6 +120,54 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 - Real-phone recording (only tested on the emulator, whose mic carries a ~200 Hz tone).
 
 ---
+
+### Step 3b (2026-12-10): automatic tempo and tempo changes. Built, tested on the creator's takes 7–8
+Requested: "Auto detect tempo, sometimes tempo can be different due to song dynamics".
+- `src/audio/tempoMap.ts`:
+  - `trackBeats`: DP over beat times at 5 ms. Beat lengths are 0.7–1.45 × the overall tempo in 1 % steps; a beat gains from an attack on it plus 0.5 × an attack half-way (8ths); a change costs 0.04 per 1 % (L1, so sudden jumps are cheap); drifting from the overall tempo costs 0.004 per 1 % per beat. An optional anchor (bar 1) fixes the start.
+  - `makeWarp`: time → beats.
+  - `tempoSections`: a marking when a bar differs from the section average by > 6 % and the next bar agrees (> 4.5 %); bars with < 2 attacks are ignored; the section tempo is the average.
+  - `mapTempo` ties these together.
+- `buildTab`: `warp` places notes in musical time (beats) before quantizing; `tempoChanges` writes `\tempo N` at the start of a bar (`toTex.tempoChanges`).
+- `AudioImport` timing:
+  - upload with auto tempo: `estimateTempo` → `fitPlayedTempo` → `mapTempo`
+  - recording with the click: click tempo → `fitPlayedTempo` → `mapTempo`
+  - recording with the click unchecked: tempo from the playing (`estimateTempo`), bar 1 from the count-in
+  - a tempo typed by the user: one fixed tempo, no map
+  - The result bar shows "then bar N: BPM" for markings.
+- `monoDetect.fixOctaveLeaps` also corrects octave-too-low reads: 9+ below both neighbours, fits an octave up, and no energy at 3 × f.
+- Synthetic takes from `scripts/make-tempo-audio.mjs` (riff 2, D std 432): jump 100→130 at bar 5, ramp 100→130, steady 124. Results (`tempoTakes.test.ts`):
+
+  | Take | Single tempo: on the right beat | Tempo map: on the right beat | Markings |
+  |---|---|---|---|
+  | Jump | 18/36 | 36/36 | 100 @1, 129 @5 |
+  | Ramp | 3/36 | 36/36 | 103 @1, 113 @3, 125 @6 |
+  | Steady | 32/36 | 36/36 | 124 only |
+
+  The no-click recording path gives the same results.
+- Real takes BR2–BR6 through the recording path: **no markings** (asserted). Real players wobble ±5 % bar to bar (122–132 at 128), hence the 6 % threshold.
+- Verified: Node; browser upload (jump take: ♩=100 bar 1, ♩=130 bar 5, every note and fret right, hint "then bar 5: 130"); Android emulator upload (same).
+- Harness quirk: the synthetic Karplus-Strong takes come out as high-frequency noise through the browser fake microphone (the real takes do not). The no-click recording path is therefore verified in Node (`noClickRecording` in `tempoTakes.test.ts`).
+- Creator's takes received 2026-12-10 13:00 (round 9):
+  - `BassRecording7.wav` + `basstabs6.txt`: riff 2 twice, "first attempt ~130, second ~140", click off, 31.8 s, 72 notes.
+  - `BassRecording8.wav` + `basstabs7.txt`: riff 1 ×4, tempo not stated (measured 132), 52 notes.
+  - First result:
+    - BR7: 72/72 notes, tempo 129 → **147 at bar 9** (exactly where attempt 2 starts), 70/72 on the beat. But 3 A1s were doubled, and bars 12–16 were fretted in 2nd position (F5/G2) instead of 7th.
+    - BR8: 31/32 (one F2 read as F1).
+  - Fixes:
+    1. `fretting.ts`: HEIGHT (cost above fret 5) is paid when the hand moves there, not on every note. Per note, it added up over the last bars of a long song until a shift down became cheaper. A player stays in position.
+    2. `monoDetect` legato split: when the plain reading moves (a harmonic settling onto the fundamental) but the resulting pitch is the same as the previous segment of the same attack, the segment is merged, not split.
+    3. `fixOctaveLeaps`:
+       - octave-too-low uses a 7-semitone leap (was 9)
+       - neighbours skip the short open-string ring that `dropStringNoise` removes later
+       - `isOctaveTooLow` compares 3 × f against the stronger of 2 × f and 4 × f (on this bass the fundamental of F2 is ~25 dB under F3)
+    4. `AudioImport`: a new file replaces a title that was taken from the previous file name. A typed title is kept.
+  - Results:
+    - BR7: 72/72, 0 extra, every fret in 7th position, ♩=129 then ♩=147 at bar 9, 70/72 on the beat. The two A2s in bars 13 and 15 were played ~120 ms late (a 16th at 147) and are written where played.
+    - BR8: 32/32, 0 extra, steady 132, no markings, frets G4 G5 C5 G5 G0 G1….
+    - Takes 1–6 and the synthetic takes are unchanged. 82 tests pass.
+  - Verified in Node, in a browser upload (BR7, BR8, and the title change) and in an Android emulator upload (BR7: "Tempo 129 (detected) then bar 9: 147", 72 notes · 16 bars, frets right to bar 16).
+  - Installers rebuilt 13:21.
 
 ## 3. What was implemented (by area)
 
