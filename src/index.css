@@ -225,3 +225,23 @@ input.narrow { width: 5.5rem; }
 .edit-badbar { position: absolute; border-radius: 3px; }
 .edit-badbar.over { background: #ff7b7222; outline: 2px solid #ff7b72aa; }
 .edit-badbar.under { background: #f0b42918; outline: 2px dashed #f0b429aa; }
+
+.edit-tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; width: 100%; }
+.edit-status { width: 100%; }
+.fret-pad { width: 100%; display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; padding-top: .3rem; }
+.fret-pad .pad-frets { display: grid; grid-template-columns: repeat(13, minmax(2.2rem, 1fr)); gap: .25rem; flex: 1 1 32rem; }
+.fret-pad .pad-nav { display: grid; grid-template-columns: repeat(5, 2.6rem); gap: .25rem; }
+.fret-pad button { padding: .45rem 0; font-weight: 600; }
+.fret-pad button.on { background: #3fb950; color: #000; }
+/* phones: one scrolling row of tools, one scrolling row of frets, so the tab stays in view */
+@media (max-width: 720px) {
+  .edit-bar { padding: .3rem .4rem; gap: .25rem; }
+  .edit-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .edit-tools .group { flex: 0 0 auto; }
+  .edit-help { display: none; }
+  .edit-status { font-size: .78rem; }
+  .fret-pad { flex-wrap: nowrap; gap: .35rem; }
+  .fret-pad .pad-nav { display: flex; flex: 0 0 auto; gap: .25rem; }
+  .fret-pad .pad-frets { display: flex; overflow-x: auto; gap: .25rem; flex: 1 1 auto; scrollbar-width: none; }
+  .fret-pad button { flex: 0 0 auto; min-width: 2.6rem; padding: .55rem .3rem; font-size: 1.05rem; }
+}

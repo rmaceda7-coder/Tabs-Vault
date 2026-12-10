@@ -119,13 +119,20 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - verified in the browser and on the Android emulator
 - Still open: re-render only the changed bar (the whole tab re-renders today; fast enough so far), and adding a transcription as a track of an existing song.
 
-## ⬜ Step 5: Editor input and techniques
+## ✅ Step 5: Editor input and techniques (built 2026-12-10, awaiting your checkpoint)
 - Desktop keyboard: number keys enter frets, arrows move the cursor, `+`/`-` change the duration, and shortcuts toggle techniques.
 - Android touch: tap a position on the tab, then use an on-screen fret number pad and duration buttons, or a fretboard view.
 - Hear each note while entering it.
 - Techniques: hammer-on/pull-off, slide, bend, vibrato, palm mute, dead note, let ring, tie, accent, plus slap/pop for bass.
 - Track settings: name, instrument, number of strings, tuning, capo. Add or remove tracks.
 - **Checkpoint:** you can write a bass line on your phone with techniques and play it back.
+- Built:
+  - fret pad (on by default on phones), tap a string line, hear each note
+  - 11 techniques with keys, Track… (name, tuning, capo, add/delete tracks)
+  - **Add to a song…** in Audio → tab
+  - compact phone layout
+  - fixed a Guitar Pro id clash that could mix notes between tracks after editing
+- Not built: a fretboard view (the fret pad covers note entry), per-bar re-render.
 
 ## ⬜ Step 6: Photo → tab and ASCII import
 - Paste text tab (`e|--3--5--`), which is parsed locally and free, with a default rhythm you then adjust.

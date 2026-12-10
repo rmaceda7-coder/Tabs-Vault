@@ -34,7 +34,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 3 | Audio → tab (record / upload) | ✅ **checkpoint passed** (2026-12-10): "great advance"; takes 1–13 note-exact |
 | 3b | Automatic tempo + tempo changes (tempo map) | ✅ done (take 7: 129 → 147 at bar 9) |
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ✅ **checkpoint passed** (2026-12-10): "editor does the work as expected" |
-| 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ⬜ |
+| 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ✅ built; **awaiting checkpoint**: write a bass line on the phone with techniques and play it |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
@@ -260,7 +260,37 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
 - Not done yet (carried into Step 5 or later):
   - per-bar re-render
   - "add a transcription as a track to an existing song"
-  - a touch fret pad (phones use **Fret…**)
+  - a touch fret pad (phones use **Fret…**). Done in Step 5.
+
+### Step 5 (2026-12-10): editor input and techniques, built, awaiting the creator's checkpoint
+- Engine (`engine.ts`):
+  - techniques: `toggleTechnique` / `hasTechnique` / `techniqueBlocker`
+    - note techniques: hammer-on/pull-off, slide (legato), full-step bend, vibrato, palm mute, dead, let ring, tie (takes the previous note's fret), accent
+    - slap / pop on the beat, exclusive
+    - hammer-on and slide need the next note on that string (alphaTab drops them otherwise), so the editor says "type the next note on this string first"
+  - tracks: `setTrackName`, `setTuning` (notes on missing strings removed), `setCapo`, `addTrack` (own MIDI channels), `removeTrack`, `addTrackFrom` (a transcription as a track, bars aligned, the song grows)
+  - **bug found and fixed:** Guitar Pro files link bars, voices, beats and notes by id. A song loaded from .gp numbers them from 0, and new objects or a merged track could carry the same ids, so the exported file cross-linked notes between tracks. `renumberIds` now runs on every edit (regression test included).
+  - Songs edited with the 17:33 Step 4 build that had beats or bars added may have been affected; their pre-edit version is in History.
+- UI (`EditorSession.tsx`, `TrackDialog.tsx`):
+  - techniques row (buttons + keys h s b v p x l a, Shift+T/S/P); the status line shows why one cannot be set
+  - fret pad 0–24 with ← ↑ ↓ → ⌫ (default on touch screens)
+  - tap a string line to place the cursor there (pointer position + `stringY`)
+  - each entered note is played (`api.playNote` after render)
+  - **Track…** dialog: name, tuning, capo, add track, delete track
+  - the song view's track bar follows the editor's track
+  - phone layout: one scrolling row of tools, one scrolling strip of frets, help hidden, so the tab stays in view
+  - the cursor overlay is drawn on `postRenderFinished` (on `renderFinished` the bounds lookup was sometimes incomplete)
+- Audio → tab: **Add to a song…** puts a transcription into an existing song as a new track (the song's tempo and time signatures stay).
+- Tests: 23 editor tests (7 new for Step 5 plus the id regression); 118 in total.
+- Verified in the browser:
+  - techniques set and drawn (H, ~, S, tie arc); the hammer-on refusal hint
+  - fret pad; tapping an empty string line picks it
+  - track dialog: rename, capo 2, a 6-string guitar track added with its own channels
+  - Recording13 added as a 51-note track to a 2-track song, after save and reopen
+- Verified on the Android emulator:
+  - compact editor layout; tapping the D line put a chord note 3 under a 5; vibrato from the tools row
+  - no errors in logcat
+- Not verified: the note sound when entering (no audio check possible on the emulator).
 
 ## 3. What was implemented (by area)
 

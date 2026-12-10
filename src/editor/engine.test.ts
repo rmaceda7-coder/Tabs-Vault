@@ -210,3 +210,132 @@ describe('TabEditor', () => {
     expect(reopen(e.score).masterBars[1].tempoAutomations[0].value).toBe(130)
   })
 })
+
+describe('TabEditor: techniques and tracks (Step 5)', () => {
+  const noteAt = (s: alphaTab.model.Score, bar: number, beat: number, string: number, track = 0) =>
+    s.tracks[track].staves[0].bars[bar].voices[0].beats[beat].notes.find((n) => n.string === string)!
+
+  it('toggles every note technique, and they survive save and reopen', () => {
+    const e = new TabEditor(bassSong(1))
+    e.moveTo({ string: 2 })
+    e.setFret(5)
+    expect(e.techniqueBlocker('hammer')).toBe('type the next note on this string first')
+    e.moveRight()
+    e.setFret(7) // the note a hammer-on / slide goes to
+    e.moveLeft()
+    for (const t of ['hammer', 'slide', 'bend', 'vibrato', 'palmMute', 'dead', 'letRing', 'accent'] as const) {
+      e.toggleTechnique(t)
+      expect(e.hasTechnique(t)).toBe(true)
+    }
+    const back = reopen(e.score)
+    const n = noteAt(back, 0, 0, 2)
+    expect(n.isHammerPullOrigin).toBe(true)
+    expect(n.slideOutType).toBe(alphaTab.model.SlideOutType.Legato)
+    expect(n.bendPoints?.length).toBeGreaterThan(0)
+    expect(n.vibrato).toBe(alphaTab.model.VibratoType.Slight)
+    expect(n.isPalmMute && n.isDead && n.isLetRing).toBe(true)
+    expect(n.accentuated).toBe(alphaTab.model.AccentuationType.Normal)
+    e.toggleTechnique('bend')
+    expect(e.hasTechnique('bend')).toBe(false)
+  })
+
+  it('needs a note for note techniques', () => {
+    const e = new TabEditor(bassSong(1))
+    e.toggleTechnique('vibrato')
+    expect(e.canUndo).toBe(false)
+  })
+
+  it('slap and pop are on the beat and exclude each other', () => {
+    const e = new TabEditor(bassSong(1))
+    e.setFret(3)
+    e.toggleTechnique('slap')
+    expect(e.hasTechnique('slap')).toBe(true)
+    e.toggleTechnique('pop')
+    expect(e.hasTechnique('pop')).toBe(true)
+    expect(e.hasTechnique('slap')).toBe(false)
+    expect(reopen(e.score).tracks[0].staves[0].bars[0].voices[0].beats[0].pop).toBe(true)
+  })
+
+  it('a tie takes the previous note on that string, across a bar line', () => {
+    const e = new TabEditor(bassSong(2))
+    e.moveTo({ string: 1 })
+    e.setFret(1) // splits the empty bar into 4 quarters
+    e.moveTo({ beat: 3 })
+    e.setFret(7) // last beat of bar 1
+    e.moveBar(1)
+    e.setFret(0)
+    e.toggleTechnique('tie')
+    expect(e.fret).toBe(7)
+    expect(e.hasTechnique('tie')).toBe(true)
+    expect(noteAt(reopen(e.score), 1, 0, 1).isTieDestination).toBe(true)
+  })
+
+  it('renames a track, retunes it (notes on missing strings go) and sets a capo', () => {
+    const e = new TabEditor(bassSong(1))
+    e.moveTo({ string: 4 })
+    e.setFret(2)
+    e.setTrackName('Bass (D std)')
+    e.setTuning([45, 40, 35]) // 3 strings: the note on string 4 goes
+    e.setCapo(2)
+    const back = reopen(e.score)
+    expect(back.tracks[0].name).toBe('Bass (D std)')
+    expect(back.tracks[0].staves[0].tuning).toEqual([45, 40, 35])
+    expect(back.tracks[0].staves[0].capo).toBe(2)
+    expect(back.tracks[0].staves[0].bars[0].voices[0].beats[0].notes.length).toBe(0)
+    expect(e.cursor.string).toBeLessThanOrEqual(3)
+  })
+
+  it('adds and removes tracks, with their own channels', () => {
+    const e = new TabEditor(bassSong(2))
+    e.addTrack({ name: 'Guitar', program: 27, tuning: TUNINGS['Guitar Standard (E)'].notes.map(noteMidi) })
+    expect(e.score.tracks.length).toBe(2)
+    expect(e.cursor.track).toBe(1)
+    expect(e.stringCount()).toBe(6)
+    e.setFret(3)
+    const back = reopen(e.score)
+    expect(back.tracks[1].staves[0].bars.length).toBe(2)
+    const ch = back.tracks.map((t) => [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel])
+    expect(new Set(ch.flat()).size).toBe(4)
+    e.removeTrack()
+    expect(e.score.tracks.length).toBe(1)
+    e.removeTrack() // never the last one
+    expect(e.score.tracks.length).toBe(1)
+  })
+
+  it('adds a transcription as a track, lining bars up and growing the song', () => {
+    const song = new TabEditor(bassSong(2))
+    const take = new TabEditor(bassSong(3))
+    take.setFret(9)
+    song.addTrackFrom(take.score, 0, 'Take 1')
+    expect(song.score.tracks.map((t) => t.name)).toEqual(['Bass', 'Take 1'])
+    expect(song.score.masterBars.length).toBe(3)
+    expect(song.score.tracks.every((t) => t.staves[0].bars.length === 3)).toBe(true)
+    const back = reopen(song.score)
+    expect(back.tracks[1].staves[0].bars[0].voices[0].beats[0].notes[0].fret).toBe(9)
+    expect(take.score.tracks.length).toBe(1) // the transcription itself is untouched
+  })
+})
+
+describe('TabEditor: ids', () => {
+  it('a track from another .gp file keeps its own notes after save and reopen (ids made unique)', () => {
+    // both loaded from .gp files: both number bars/beats/notes from 0
+    const songE = new TabEditor(bassSong(2))
+    songE.setFret(3)
+    const song = reopen(songE.score)
+    const takeE = new TabEditor(bassSong(3))
+    for (let i = 0; i < 4; i++) { takeE.setFret(5 + i); takeE.moveRight() }
+    const take = reopen(takeE.score)
+    const e = new TabEditor(song)
+    e.addTrackFrom(take, 0, 'Take')
+    const back = reopen(e.score)
+    const notes = (t: number) => back.tracks[t].staves[0].bars.flatMap((b) => b.voices[0].beats.filter((x) => x.notes.length)).length
+    expect(back.tracks.map((t) => t.staves[0].bars.every((b) => b.voices.length === 1))).toEqual([true, true])
+    expect([notes(0), notes(1)]).toEqual([1, 4])
+  })
+})
+
+function noteMidi(name: string) {
+  const m = name.match(/^([A-G])(b|#)?(-?\d)$/)!
+  const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1] as 'C']
+  return base + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (Number(m[3]) + 1) * 12
+}

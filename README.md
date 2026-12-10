@@ -27,7 +27,7 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 | 3 | **Audio → tab**: record or upload one guitar/bass part, with input check, tuner, custom tunings and reference pitch (e.g. A = 432 Hz) | **Done**: the creator's real bass takes come out note-exact |
 | 3b | Automatic tempo, with tempo changes written into the tab | **Done** |
 | 4 | Tab editor engine: **✎ Edit** with keyboard and tap, undo/redo, bar validation, autosave | **Done** |
-| 5 | Editor input: touch fret pad, techniques, track settings | Next |
+| 5 | Editor input: fret pad, tap a string, hear notes, 11 techniques, track settings, add a transcription as a track | **Done** (awaiting checkpoint) |
 | 6 | Photo → tab (Claude vision) and paste-ASCII-tab import | Planned |
 | 7–9 | Sharing with bandmates, chord boxes and polish, signed release | Planned |
 
@@ -52,7 +52,7 @@ npm run build      # production build in dist/
 
 ## Editing
 
-Open a song and press **✎ Edit**. Type fret numbers, move with the arrow keys (→ at the end of a bar adds beats and bars, so a riff can be typed straight through), change lengths with **+** / **−**, and undo with **Ctrl+Z**. On a phone, tap a note and use **Fret…**. Bars that don't add up to the time signature are marked, and edits save automatically. See the [user guide](docs/USER_GUIDE.md#5-editing-a-tab).
+Open a song and press **✎ Edit**. Type fret numbers, move with the arrow keys (→ at the end of a bar adds beats and bars, so a riff can be typed straight through), change lengths with **+** / **−**, and undo with **Ctrl+Z**. On a phone, tap a note or a string line and use the **fret pad**. Techniques (h/p, slide, bend, vibrato, palm mute, dead, let ring, tie, accent, slap, pop) and **Track…** (name, tuning, capo, add tracks) are in the toolbar. Bars that don't add up to the time signature are marked, and edits save automatically. See the [user guide](docs/USER_GUIDE.md#5-editing-a-tab).
 
 ## Audio → tab
 

@@ -7,7 +7,9 @@ import { TabViewer } from '../components/TabViewer'
 import { InputCheck } from '../components/InputCheck'
 import { TuningEditor } from '../components/TuningEditor'
 import { deleteCustomTuning, describeTuning, getTunings, isCustomTuning } from '../core/model/tunings'
-import { exportGp7 } from '../core/io/gp'
+import { exportGp7, loadScore, summarize } from '../core/io/gp'
+import { getSong, saveSong } from '../db/repo'
+import { TabEditor } from '../editor/engine'
 import { addScoreToLibrary } from '../core/io/library'
 import { pickFiles, safeFileName, saveBytes } from '../platform/files'
 import { KEYS } from '../audio/toTex'
@@ -414,6 +416,30 @@ export function AudioImport() {
     go({ name: 'song', id })
   }
 
+  /**
+   * Adds the transcription as a new track of a song already in the library (its bars line up
+   * from bar 1; the song keeps its tempo and time signatures). The song's previous version
+   * stays in its history.
+   */
+  async function addToSong() {
+    if (!built) return
+    if (songs.length === 0) return void ask.alert('Your library has no songs yet. Use Save to library instead.')
+    const id = await ask.choose('Add this transcription as a new track of which song?',
+      [...songs].sort((a, b) => a.title.localeCompare(b.title)).map((x) => ({ value: x.id, label: x.title })))
+    if (!id) return
+    const stored = await getSong(id)
+    if (!stored) return
+    const name = (await ask.prompt('Name of the new track', title.trim() || 'Transcription', 'Add'))
+    if (name === null) return
+    const ed = new TabEditor(loadScore(stored.gp))
+    ed.addTrackFrom(built.score, 0, name.trim() || 'Transcription')
+    const gp = exportGp7(ed.score)
+    const sum = summarize(ed.score)
+    await saveSong({ ...stored.meta, tracks: sum.tracks, updatedAt: Date.now() }, gp)
+    await refresh()
+    go({ name: 'song', id })
+  }
+
   async function restart() {
     if (raw && !(await ask.confirm('Discard this transcription and start over?', { okLabel: 'Start over' }))) return
     stopOriginal()
@@ -435,6 +461,7 @@ export function AudioImport() {
           <span className="muted">Record or upload one instrument playing alone</span>
         </div>
         {phase.name === 'result' && <button onClick={restart}>Start over</button>}
+        {phase.name === 'result' && <button disabled={!built || built.notes === 0} onClick={addToSong} title="Add as a new track of a song in your library">Add to a song…</button>}
         {phase.name === 'result' && <button className="primary" disabled={!built || built.notes === 0} onClick={save}>Save to library</button>}
       </header>
 

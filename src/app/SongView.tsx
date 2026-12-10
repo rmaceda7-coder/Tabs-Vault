@@ -273,7 +273,7 @@ export function SongView({ id }: { id: string }) {
       )}
 
       {editMode && api && (
-        <EditorSession api={api} gp={song.gp} track={track} save={saveEdited} setOverlay={setOverlay} onExit={endEdit} />
+        <EditorSession api={api} gp={song.gp} track={track} save={saveEdited} setOverlay={setOverlay} onExit={endEdit} onTrack={setTrack} />
       )}
 
       <TabViewer data={song.gp} onApi={setApi}>{editMode ? overlay : null}</TabViewer>

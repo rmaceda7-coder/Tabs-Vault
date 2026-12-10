@@ -15,7 +15,15 @@ import * as alphaTab from '@coderline/alphatab'
 type Score = alphaTab.model.Score
 type Beat = alphaTab.model.Beat
 type Bar = alphaTab.model.Bar
-const { Beat: BeatClass, Note, Bar: BarClass, Voice, MasterBar, Automation, JsonConverter, Duration } = alphaTab.model
+const { Beat: BeatClass, Note, Bar: BarClass, Voice, MasterBar, Automation, JsonConverter, Duration, Track, BendPoint, Tuning } = alphaTab.model
+const { SlideOutType, VibratoType, AccentuationType, BendType } = alphaTab.model
+
+/** Techniques the editor toggles (Step 5). Slap and pop belong to the beat, the rest to the note. */
+export type Technique = 'hammer' | 'slide' | 'bend' | 'vibrato' | 'palmMute' | 'dead' | 'letRing' | 'tie' | 'accent' | 'slap' | 'pop'
+export const TECHNIQUES: Technique[] = ['hammer', 'slide', 'bend', 'vibrato', 'palmMute', 'dead', 'letRing', 'tie', 'accent', 'slap', 'pop']
+
+/** A new track: name, GM program (27 clean guitar, 33 finger bass), tuning high string first (MIDI). */
+export interface TrackSpec { name: string; program: number; tuning: number[] }
 
 export interface Cursor {
   track: number
@@ -184,6 +192,7 @@ export class TabEditor {
     const snap = last?.snap ?? JsonConverter.scoreToJsObject(this.score)
     const before = last?.cursor ?? { ...this.cursor }
     const next = mutate(this.score, { ...this.cursor }) ?? {}
+    renumberIds(this.score)
     this.score = JsonConverter.jsObjectToScore(JsonConverter.scoreToJsObject(this.score), new alphaTab.Settings())
     this.undoStack.push({ snap, cursor: before, label })
     if (this.undoStack.length > 200) this.undoStack.shift()
@@ -391,4 +400,256 @@ export class TabEditor {
       mb.tempoAutomations = [Automation.buildTempoAutomation(false, 0, bpm, 2)]
     })
   }
+
+  // ---------- techniques (Step 5) ----------
+
+  /** Whether the note (or, for slap/pop, the beat) at the cursor has the technique. */
+  hasTechnique(t: Technique): boolean {
+    const beat = this.beat
+    if (t === 'slap') return beat.slap
+    if (t === 'pop') return beat.pop
+    const n = beat.notes.find((x) => x.string === this.cursor.string)
+    if (!n) return false
+    switch (t) {
+      case 'hammer': return n.isHammerPullOrigin
+      case 'slide': return n.slideOutType !== SlideOutType.None
+      case 'bend': return !!n.bendPoints?.length
+      case 'vibrato': return n.vibrato !== VibratoType.None
+      case 'palmMute': return n.isPalmMute
+      case 'dead': return n.isDead
+      case 'letRing': return n.isLetRing
+      case 'tie': return n.isTieDestination
+      case 'accent': return n.accentuated !== AccentuationType.None
+    }
+  }
+
+  /**
+   * Turns a technique on or off. Note techniques need a note on the cursor's string; a tie
+   * also needs a note on that string in the beat before (it takes that note's fret).
+   */
+  toggleTechnique(t: Technique) {
+    if (this.techniqueBlocker(t)) return
+    const on = !this.hasTechnique(t)
+    if (t === 'slap' || t === 'pop') {
+      if (!this.beat.notes.length) return
+      return this.apply(`${t} ${on ? 'on' : 'off'}`, (s, c) => {
+        const beat = staffOf(s, c.track).bars[c.bar].voices[0].beats[c.beat]
+        beat[t] = on
+        if (on) beat[t === 'slap' ? 'pop' : 'slap'] = false
+      })
+    }
+    if (this.fret === null) return
+    let tieFret: number | null = null
+    if (t === 'tie' && on) {
+      tieFret = this.previousNote()?.fret ?? null
+      if (tieFret === null) return
+    }
+    this.apply(`${t} ${on ? 'on' : 'off'}`, (s, c) => {
+      const n = staffOf(s, c.track).bars[c.bar].voices[0].beats[c.beat].notes.find((x) => x.string === c.string)!
+      switch (t) {
+        case 'hammer': n.isHammerPullOrigin = on; break
+        case 'slide': n.slideOutType = on ? SlideOutType.Legato : SlideOutType.None; break
+        case 'bend':
+          // a full-step bend (4 quarter tones), held to the end of the note
+          n.bendPoints = null
+          n.bendType = BendType.None
+          if (on) {
+            n.addBendPoint(new BendPoint(0, 0))
+            n.addBendPoint(new BendPoint(15, 4))
+            n.addBendPoint(new BendPoint(60, 4))
+            n.bendType = BendType.Bend
+          }
+          break
+        case 'vibrato': n.vibrato = on ? VibratoType.Slight : VibratoType.None; break
+        case 'palmMute': n.isPalmMute = on; break
+        case 'dead': n.isDead = on; break
+        case 'letRing': n.isLetRing = on; break
+        case 'accent': n.accentuated = on ? AccentuationType.Normal : AccentuationType.None; break
+        case 'tie':
+          n.isTieDestination = on
+          if (on && tieFret !== null) n.fret = tieFret
+          break
+      }
+    })
+  }
+
+  /**
+   * Why a technique cannot be set at the cursor right now, or null when it can.
+   * Hammer-on/pull-off and slide join this note to the next note on the same string, which
+   * must exist (alphaTab drops them otherwise); a tie needs a note before it on that string.
+   */
+  techniqueBlocker(t: Technique): string | null {
+    if (t === 'slap' || t === 'pop') return this.beat.notes.length ? null : 'needs a note on this beat'
+    if (this.fret === null) return 'needs a note on this string'
+    if (this.hasTechnique(t)) return null
+    if ((t === 'hammer' || t === 'slide') && !this.neighbourNote(1)) return 'type the next note on this string first'
+    if (t === 'tie' && !this.neighbourNote(-1)) return 'needs a note before it on this string'
+    return null
+  }
+
+  /** The note on the cursor's string in the beat before (−1) or after (+1) the cursor. */
+  private neighbourNote(dir: -1 | 1): alphaTab.model.Note | null {
+    const c = this.cursor
+    const bars = staffOf(this.score, c.track).bars
+    let bar = c.bar, beat = c.beat + dir
+    if (beat < 0) {
+      if (bar === 0) return null
+      bar--
+      beat = bars[bar].voices[0].beats.length - 1
+    } else if (beat >= bars[bar].voices[0].beats.length) {
+      if (bar === bars.length - 1) return null
+      bar++
+      beat = 0
+    }
+    return bars[bar].voices[0].beats[beat].notes.find((n) => n.string === c.string) ?? null
+  }
+
+  /** The note on the cursor's string in the beat before the cursor (across a bar line). */
+  private previousNote(): alphaTab.model.Note | null {
+    const c = this.cursor
+    const bars = staffOf(this.score, c.track).bars
+    let bar = c.bar, beat = c.beat - 1
+    if (beat < 0) {
+      if (bar === 0) return null
+      bar--
+      beat = bars[bar].voices[0].beats.length - 1
+    }
+    return bars[bar].voices[0].beats[beat].notes.find((n) => n.string === c.string) ?? null
+  }
+
+  // ---------- tracks (Step 5) ----------
+
+  get track(): alphaTab.model.Track { return this.score.tracks[this.cursor.track] }
+  get capo(): number { return staffOf(this.score, this.cursor.track).capo }
+  /** Tuning of the cursor's track, high string first (MIDI). */
+  get tuning(): number[] { return [...staffOf(this.score, this.cursor.track).tuning] }
+
+  setTrackName(name: string) {
+    const v = name.trim()
+    if (!v || v === this.track.name) return
+    this.apply('track name', (s, c) => { s.tracks[c.track].name = v; s.tracks[c.track].shortName = v.slice(0, 10) })
+  }
+
+  /**
+   * New tuning for the cursor's track (high string first). Frets stay; notes on strings the
+   * new tuning does not have are removed.
+   */
+  setTuning(tuning: number[]) {
+    if (tuning.length < 1 || tuning.length > 10 || tuning.some((m) => !Number.isInteger(m) || m < 0 || m > 127)) return
+    this.apply('tuning', (s, c) => {
+      const st = staffOf(s, c.track)
+      st.stringTuning = new Tuning('', [...tuning], false)
+      for (const bar of st.bars) for (const v of bar.voices) for (const b of v.beats) {
+        for (const n of b.notes.filter((x) => x.string > tuning.length)) b.removeNote(n)
+      }
+    })
+  }
+
+  setCapo(fret: number) {
+    if (!Number.isInteger(fret) || fret < 0 || fret > 12) return
+    this.apply(`capo ${fret}`, (s, c) => { staffOf(s, c.track).capo = fret })
+  }
+
+  /** Adds an empty track (every bar a rest) and moves the cursor to it. */
+  addTrack(spec: TrackSpec) {
+    this.apply('add track', (s) => {
+      const t = new Track()
+      t.name = spec.name
+      t.shortName = spec.name.slice(0, 10)
+      t.ensureStaveCount(1)
+      const st = t.staves[0]
+      st.showTablature = true
+      st.showStandardNotation = false
+      st.stringTuning = new Tuning('', [...spec.tuning], false)
+      for (const mb of s.masterBars) {
+        const bar = newBar(mb.timeSignatureNumerator, mb.timeSignatureDenominator)
+        bar.staff = st
+        st.bars.push(bar)
+      }
+      assignChannels(s, t, spec.program)
+      t.score = s
+      s.tracks.push(t)
+      return { track: s.tracks.length - 1, bar: 0, beat: 0, string: spec.tuning.length }
+    })
+  }
+
+  /** Removes the cursor's track (a song keeps at least one). */
+  removeTrack() {
+    if (this.score.tracks.length <= 1) return
+    this.apply('remove track', (s, c) => {
+      s.tracks.splice(c.track, 1)
+      return { track: Math.min(c.track, s.tracks.length - 1) }
+    })
+  }
+
+  /**
+   * Adds a track of another score (a transcription) to this song: its bars line up with this
+   * song's bars from bar 1; the song grows if the track is longer, and a shorter track is
+   * padded with rests. This song's time signatures and tempo stay.
+   */
+  addTrackFrom(other: Score, trackIndex = 0, name?: string) {
+    this.apply('add track from', (s) => {
+      // a detached copy of the other track (its own score is left untouched)
+      const copy = JsonConverter.jsObjectToScore(JsonConverter.scoreToJsObject(other), new alphaTab.Settings())
+      const t = copy.tracks[trackIndex]
+      if (name?.trim()) { t.name = name.trim(); t.shortName = t.name.slice(0, 10) }
+      for (const st of t.staves.slice(1)) st.bars.length = 0
+      t.staves.length = 1
+      const st = t.staves[0]
+      while (s.masterBars.length < st.bars.length) {
+        const ref = s.masterBars[s.masterBars.length - 1]
+        const mb = new MasterBar()
+        mb.timeSignatureNumerator = ref.timeSignatureNumerator
+        mb.timeSignatureDenominator = ref.timeSignatureDenominator
+        mb.score = s
+        s.masterBars.push(mb)
+        for (const ot of s.tracks) for (const ost of ot.staves) {
+          const bar = newBar(mb.timeSignatureNumerator, mb.timeSignatureDenominator)
+          bar.staff = ost
+          ost.bars.push(bar)
+        }
+      }
+      st.bars.length = Math.min(st.bars.length, s.masterBars.length)
+      while (st.bars.length < s.masterBars.length) {
+        const mb = s.masterBars[st.bars.length]
+        const bar = newBar(mb.timeSignatureNumerator, mb.timeSignatureDenominator)
+        bar.staff = st
+        st.bars.push(bar)
+      }
+      assignChannels(s, t, t.playbackInfo.program)
+      t.score = s
+      s.tracks.push(t)
+      return { track: s.tracks.length - 1, bar: 0, beat: 0, string: st.tuning.length }
+    })
+  }
+}
+
+/**
+ * Unique ids for every bar, voice, beat and note of the score. Guitar Pro files link these
+ * elements by id: a score loaded from a .gp file numbers them from 0, and objects created
+ * since (new beats, a transcription's track) can carry the same numbers, which made the
+ * exported file cross-link bars and notes between tracks.
+ */
+function renumberIds(s: Score) {
+  let bar = 0, voice = 0, beat = 0, note = 0
+  for (const t of s.tracks) for (const st of t.staves) for (const b of st.bars) {
+    b.id = bar++
+    for (const v of b.voices) {
+      v.id = voice++
+      for (const bt of v.beats) {
+        bt.id = beat++
+        for (const n of bt.notes) n.id = note++
+      }
+    }
+  }
+}
+
+/** Gives a track its program and the first two MIDI channels no other track uses (9 is drums). */
+function assignChannels(s: Score, t: alphaTab.model.Track, program: number) {
+  const used = new Set<number>()
+  for (const o of s.tracks) { used.add(o.playbackInfo.primaryChannel); used.add(o.playbackInfo.secondaryChannel) }
+  const free = Array.from({ length: 16 }, (_, i) => i).filter((ch) => ch !== 9 && !used.has(ch))
+  t.playbackInfo.program = program
+  t.playbackInfo.primaryChannel = free[0] ?? 0
+  t.playbackInfo.secondaryChannel = free[1] ?? free[0] ?? 1
 }

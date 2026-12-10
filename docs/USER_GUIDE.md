@@ -2,7 +2,7 @@
 
 TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing into a tab. It runs on Windows and Android.
 
-This guide covers what the app does today. Techniques in the editor (bends, slides…), a touch fret pad and photo import are still to come (see [What's coming](#whats-coming)).
+This guide covers what the app does today. Photo import and sharing are still to come (see [What's coming](#whats-coming)).
 
 **Contents**
 1. [Install](#1-install)
@@ -120,7 +120,9 @@ The first bar after the count-in is bar 1 of the tab, so start playing on the fi
 
 ### 4.6 Save
 
-**Save to library** asks for a name. It suggests a free one: the title you typed, or the file's name, or **Recording 1**, **Recording 2**… for recordings without a title.
+**Add to a song…** puts the transcription into a song already in your library as a **new track**, for example your bass line under a guitar part you already have. Pick the song and name the track. The new track lines up from bar 1 and keeps its notes. The song keeps its own tempo and time signatures, and grows if the take is longer. The song's previous version stays in its History.
+
+**Save to library** saves it as a new song, and asks for a name. It suggests a free one: the title you typed, or the file's name, or **Recording 1**, **Recording 2**… for recordings without a title.
 
 - Type a name and press **Save**, or just press **Save** to keep the suggestion.
 - A name already in your library gets the next number added (*My riff 2*).
@@ -149,20 +151,47 @@ Open a song and press **✎ Edit**. A green bar of editing tools appears above t
 The status line tells you where you are: *Bar 2 · beat 3 · string C2 · fret 9 · quarter*.
 
 ### Moving the cursor
-- **Click or tap a note** to put the cursor on it (its string included). Click a beat to go to that beat.
+- **Click or tap a note** to put the cursor on it. **Tap a string line** where there is no note yet to put the cursor on that string.
 - **← →** move to the previous / next beat. At the end of a bar that is not full yet, **→** adds a beat; at the end of the last bar it adds a bar. So you can type a riff straight through.
 - **↑ ↓** move to the next higher / lower string.
 - **Ctrl+← / Ctrl+→** jump to the previous / next bar.
 
 ### Notes and rests
 - **Type a fret number** to put a note on the cursor's string. Two digits typed quickly make one fret (**1** then **2** = 12). Typing on a string that already has a note replaces it; typing on another string of the same beat makes a chord.
-- On a phone, tap **Fret…** and enter the number.
+- **Fret pad** (**Pad** in the toolbar; on by default on phones and tablets): tap a fret number 0–24. The arrows move the cursor, and **⌫** clears the note. On a phone, the tools and the frets are each one row; swipe sideways to see more.
+- You **hear each note** as you enter it.
 - **Delete** (or **✕**) removes the note on the cursor's string. **R** (or **Rest**) turns the whole beat into a rest.
 
 ### Rhythm
 - **+** makes the note longer, **−** shorter (whole, half, quarter, 8th, 16th, 32nd, 64th), or tap the note-length buttons.
 - **.** (or **•**) adds or removes a dot. **T** (or **3**) makes it a triplet.
 - Each bar must add up to its time signature. A bar that is **too long** gets a red box, and one that is **not full yet** gets a dashed yellow box. The status line says how many bars need fixing.
+
+### Techniques
+Put the cursor on a note, then tap the technique (or press its key). Tap again to remove it.
+
+| Button | Key | Technique |
+|---|---|---|
+| **h/p** | H | Hammer-on / pull-off to the next note on this string |
+| **sl** | S | Slide to the next note on this string |
+| **bend** | B | Bend a full step |
+| **~** | V | Vibrato |
+| **P.M.** | P | Palm mute |
+| **✕** | X | Dead (muted) note |
+| **ring** | L | Let ring |
+| **tie** | Shift+T | Tie to the previous note on this string (takes its fret) |
+| **>** | A | Accent |
+| **slap** / **pop** | Shift+S / Shift+P | Slap or pop (bass) |
+
+A hammer-on, pull-off or slide joins two notes, so type the second note first, then come back and set it on the first one. If a technique can't be set yet, the status line says why.
+
+### Tracks
+**Track…** opens the track settings:
+- **Name**, **Tuning** (every preset and your custom tunings) and **Capo**, then **Apply**. Changing the tuning keeps the frets; notes on strings the new tuning doesn't have are removed.
+- **Add a track**: give it a name and a tuning. It starts empty, with the same bars as the song, and the cursor moves to it.
+- **Delete this track** (a song keeps at least one).
+
+To work on another track, pick it in the track bar above the tab.
 
 ### Beats and bars
 | Button | Key | What it does |
@@ -223,7 +252,6 @@ Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kep
 
 ## What's coming
 
-- **Editor, part 2**: a touch fret pad and fretboard for phones, hearing each note as you enter it, techniques (hammer-on, pull-off, slide, bend, vibrato, palm mute, slap/pop…), and track settings (tuning, capo, adding tracks).
 - **Photo → tab**: turn a photo of a written tab or chord chart into an editable song.
 - **Sharing** with bandmates, chord boxes, and signed installers.
 
