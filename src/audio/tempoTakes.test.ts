@@ -112,7 +112,7 @@ export const noClickRecording = (notes: RawNote[]) => {
   return { bpm: m.bpm, origin: 0, tempoMap: m.changes, warp: m.warp }
 }
 
-const takes = ['tempo-jump-100-130', 'tempo-ramp-100-130', 'tempo-steady-124', 'BassRecording7']
+const takes = ['tempo-jump-100-130', 'tempo-ramp-100-130', 'tempo-steady-124', 'BassRecording7', 'BassRecording9']
 
 describe('tempo changes (upload path)', () => {
   for (const name of takes) {
@@ -131,6 +131,8 @@ describe('tempo changes (upload path)', () => {
       const marks = m.tempos.map((x) => x.split(':').map(Number))
       // take 7: attempt 1 ~130, attempt 2 ~140 (measured 129 and 147), the change where attempt 2 starts
       if (name === 'BassRecording7') expect(marks.map(([bar]) => bar)).toEqual([1, 9])
+      // take 9: one steady tempo; A2 and D3 plucked while the previous string rings, on the beat
+      if (name === 'BassRecording9') { expect(marks.length).toBe(1); expect(m.onBeat).toBe('36/36') }
       if (name.includes('steady')) expect(marks.length).toBe(1)
       if (name.includes('jump')) expect(marks.map(([bar]) => bar)).toEqual([1, 5])
       if (name.includes('ramp')) expect(marks.length).toBeGreaterThanOrEqual(3)

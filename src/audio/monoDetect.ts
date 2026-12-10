@@ -193,7 +193,7 @@ function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4
     if (!near.length) continue
     const hz = a4 * Math.pow(2, (n.pitch - 69) / 12)
     // read an octave too high: leaps up away from both neighbours, fits an octave down
-    if (n.pitch - 12 >= minPitch && Math.min(...near.map((p) => n.pitch - p)) >= 9 &&
+    if (n.pitch - 12 >= minPitch && Math.min(...near.map((p) => n.pitch - p)) >= 7 &&
         Math.min(...near.map((p) => Math.abs(n.pitch - 12 - p))) <= 5 &&
         isOctaveTooHigh(pcm, sr, n.start, n.start + n.duration, hz)) { n.pitch -= 12; continue }
     // read an octave too low: leaps down away from both neighbours, fits an octave up,
@@ -354,7 +354,217 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
     flush(segStart, readings.length, segStart === 0 ? start : readings[segStart].t - 0.01, end)
   }
   const split = o.replucks === false ? notes : splitReplucks(notes, band, sr, a4, o.repluckDb ?? 4)
-  return fixOctaveLeaps(split, pcm, sr, a4, o.minPitch, o.maxPitch, opens)
+  const plucked = o.split === false ? split : findCrossStringPlucks(split, pcm, sr, a4, o.minPitch, o.maxPitch, opens)
+  return fixOctaveLeaps(plucked, pcm, sr, a4, o.minPitch, o.maxPitch, opens)
+}
+
+/** In-place radix-2 FFT (re, im of length 2^k). */
+function fft(re: Float32Array, im: Float32Array) {
+  const n = re.length
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1
+    for (; j & bit; bit >>= 1) j ^= bit
+    j ^= bit
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]] }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang)
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2
+        const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr
+        re[b] = re[a] - xr; im[b] = im[a] - xi
+        re[a] += xr; im[a] += xi
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t
+      }
+    }
+  }
+}
+
+/**
+ * A note plucked on another string while the previous one still rings (the creator holds
+ * the hand in position: D2 on G7 keeps sounding under A2 on C9) adds no overall loudness,
+ * so it has no attack, and the waveform's period stays a mix of both strings. What does
+ * change is the spectrum: the new note's harmonics jump up together. Inside each note, and
+ * at every pitch-change split, this finds where some other pitch's harmonics rise by
+ * `RISE` dB on average (just after vs just before) and starts a note there with that pitch.
+ */
+const CROSS_RISE = 10
+const PEAK_LEAD = 0.02
+function findCrossStringPlucks(notes: DetectedNote[], pcm: Float32Array, sr: number, a4: number, minPitch: number, maxPitch: number, opens: Set<number>): DetectedNote[] {
+  const N = 2048, half = 0.05, hop = 0.01
+  const maxBin = Math.min(N / 2 - 1, Math.ceil((3.2 * a4 * Math.pow(2, (maxPitch - 69) / 12) * N) / sr))
+  const hann = new Float32Array(N).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)))
+  const cache = new Map<number, Float32Array>()
+  /** log-magnitude spectrum of the 93 ms window centred on frame f (time f × hop) */
+  const spec = (f: number): Float32Array | null => {
+    const hit = cache.get(f)
+    if (hit) return hit
+    const c = Math.round(f * hop * sr), from = c - N / 2
+    if (from < 0 || from + N > pcm.length) return null
+    const re = new Float32Array(N), im = new Float32Array(N)
+    for (let i = 0; i < N; i++) re[i] = pcm[from + i] * hann[i]
+    fft(re, im)
+    const out = new Float32Array(maxBin + 2)
+    for (let b = 0; b <= maxBin + 1; b++) out[b] = 10 * Math.log10(re[b] * re[b] + im[b] * im[b] + 1e-12)
+    cache.set(f, out)
+    return out
+  }
+  const hzOf = (p: number) => a4 * Math.pow(2, (p - 69) / 12)
+  /** mean level of harmonics 1–3 of pitch p (the louder of the two nearest bins) */
+  const sal = (s: Float32Array, p: number) => {
+    let sum = 0
+    for (let k = 1; k <= 3; k++) {
+      const x = (k * hzOf(p) * N) / sr, b = Math.floor(x)
+      sum += Math.max(s[b] ?? -120, s[b + 1] ?? -120)
+    }
+    return sum / 3
+  }
+  /** the pitch whose harmonics rose most at time t, with the rise (dB) and how prominent it is after */
+  const bestRise = (t: number) => {
+    const f = Math.round(t / hop), d = Math.round(half / hop)
+    const pre = spec(f - d), post = spec(f + d)
+    if (!pre || !post) return null
+    let best = { p: 0, rise: -Infinity, level: -Infinity }, top = -Infinity
+    for (let p = minPitch; p <= maxPitch; p++) {
+      const after = sal(post, p), rise = after - sal(pre, p)
+      top = Math.max(top, after)
+      if (rise > best.rise) best = { p, rise, level: after }
+    }
+    return { ...best, prominent: best.level >= top - 12 || best.rise >= 20 }
+  }
+  /** rise (dB) of pitch p's harmonics at time t */
+  const riseOf = (t: number, p: number) => {
+    const f = Math.round(t / hop), d = Math.round(half / hop)
+    const pre = spec(f - d), post = spec(f + d)
+    return pre && post ? sal(post, p) - sal(pre, p) : null
+  }
+  /** exact pitch near p from the rise of harmonics 1–3 (Goertzel over 120 ms either side) */
+  const refine = (t: number, p0: number, maxLen = 0.12) => {
+    const len = Math.round(Math.min(0.12, maxLen) * sr), a = Math.floor((t + 0.01) * sr), b = Math.floor((t - 0.01) * sr) - len
+    if (b < 0 || a + len > pcm.length) return p0
+    let best = p0, bestRise = -Infinity
+    for (const p of [p0 - 1, p0, p0 + 1, p0 - 12]) {
+      if (p < minPitch || p > maxPitch) continue
+      let r = 0
+      for (let k = 1; k <= 3; k++) r += toneDb(pcm, sr, a, a + len, k * hzOf(p)) - toneDb(pcm, sr, b, b + len, k * hzOf(p))
+      // an octave lower must explain the rise clearly better (its odd harmonics rose too)
+      if (r / 3 > bestRise + (p === p0 - 12 ? 3 : 0)) { bestRise = r / 3; best = p }
+    }
+    return best
+  }
+  /** level (dB) of pitch p's fundamental over 120 ms after t, and its rise against 120 ms before */
+  const fund = (t: number, p: number, maxLen = 0.12) => {
+    const len = Math.round(Math.min(0.12, maxLen) * sr), a = Math.floor((t + 0.01) * sr), b = Math.floor((t - 0.01) * sr) - len
+    if (b < 0 || a + len > pcm.length) return { level: -120, rise: 0, between: 0 }
+    const hz = hzOf(p)
+    const peak = (from: number, f: number) => Math.max(...[-30, 0, 30].map((c) => toneDb(pcm, sr, from, from + len, f * Math.pow(2, c / 1200))))
+    const level = peak(a, hz)
+    // rise half-way between harmonics 1 and 2: a tone leaves it alone, noise does not
+    return { level, rise: level - peak(b, hz), between: peak(a, hz * 1.5) - peak(b, hz * 1.5) }
+  }
+  /**
+   * A real pluck of p makes p's own fundamental appear (weak on this bass, but rising);
+   * finger and fret noise only stirs upper harmonics. Moving an octave up also needs the
+   * old pitch's fundamental to be essentially gone (D3 over a ringing D2 read as D2).
+   */
+  const plucked = (t: number, p0: number, old: number, maxLen = 0.12): number | null => {
+    let p = p0
+    let f = fund(t, p, maxLen)
+    if (f.rise < CROSS_RISE || f.rise - f.between < 8) return null
+    // a rise at p can be the upper harmonic of a lower note that started (F2's 3rd harmonic
+    // is C4): the lowest pitch whose own fundamental rose about as clearly is the note
+    for (const q of [p - 24, p - 19, p - 12]) {
+      if (q < minPitch) continue
+      const g = fund(t, q, maxLen)
+      if (g.rise >= CROSS_RISE && g.level >= f.level - 20) { p = q; f = g; break }
+    }
+    // an open string left ringing (a finger lifted off it) is not a pluck; a semitone away
+    // is the spectrum's resolution, not a new note (YIN reads a lone string exactly)
+    if (opens.has(p) || Math.abs(p - old) <= 1) return null
+    if (p === old + 12 && fund(t, old, maxLen).level >= f.level - 30) return null
+    // the new note must sound about as strongly as the one still ringing (take 9's A2: −47 dB
+    // over D2's −71; a galop's stray partial in take 1: −70 under G#1's −51)
+    if (f.level < fund(t, old, maxLen).level - 12) return null
+    return p
+  }
+
+  const out: DetectedNote[] = []
+  const pitchedNotes = notes.filter((n) => n.pitched)
+  for (const n of notes) {
+    if (!n.pitched) { out.push(n); continue }
+    const nextPitch = pitchedNotes[pitchedNotes.indexOf(n) + 1]?.pitch
+    let cur: DetectedNote = { ...n }
+    // a pitch-change split: take the pitch that actually started there
+    // (the windows after the split must stay inside the note: the next pluck is not this note)
+    if (n.legato && n.duration >= 0.1) {
+      const r = bestRise(n.start)
+      if (r && r.rise >= CROSS_RISE && r.prominent) {
+        const room = n.duration - 0.02
+        const p = refine(n.start, r.p, room)
+        let q = p !== cur.pitch ? plucked(n.start, p, cur.pitch, room) : null
+        // the waveform's pitch stands unless its own fundamental is essentially absent
+        // (D3 over a ringing D2: D2 60 dB under D3); a real F2 keeps its F2
+        if (q !== null && fund(n.start, cur.pitch, room).level >= fund(n.start, q, room).level - 25) q = null
+        // an open string ringing after a finger lifts is dropStringNoise's job; and a line
+        // moves by an octave or less
+        if (q !== null && (opens.has(cur.pitch) || Math.abs(q - cur.pitch) > 12)) q = null
+        if (q !== null) cur = { ...cur, pitch: q }
+      }
+      // the split is found once the plain reading has settled (late by up to ~70 ms): the note
+      // started where its own harmonics rose most
+      const prev = out[out.length - 1]
+      let tb = n.start, rb = riseOf(n.start, cur.pitch) ?? -Infinity
+      for (let u = n.start - 0.1; u < n.start; u += hop) {
+        const x = riseOf(u, cur.pitch)
+        if (x !== null && x > rb && (!prev || u - prev.start > 0.08)) { rb = x; tb = u }
+      }
+      tb += PEAK_LEAD
+      if (tb < n.start && rb >= CROSS_RISE) {
+        if (prev?.pitched && prev.start + prev.duration > tb) prev.duration = tb - prev.start
+        cur.start = tb
+      }
+    }
+    // scan inside the note for a pluck on another string
+    const end = n.start + n.duration
+    let t = n.start + 0.15
+    while (t < end - 0.12) {
+      const r = bestRise(t)
+      if (r && r.rise >= CROSS_RISE && r.prominent && r.p !== cur.pitch && Math.abs(r.p - cur.pitch) !== 12) {
+        // the moment of the largest rise of that pitch (within 80 ms): the first frame over the
+        // threshold is early, while the pluck is still entering the "after" window
+        let tb = t, rb = r.rise
+        for (let u = t + hop; u <= Math.min(t + 0.08, end - 0.12); u += hop) {
+          const x = riseOf(u, r.p)
+          if (x !== null && x > rb) { rb = x; tb = u }
+        }
+        // the rise peaks ~20 ms before the pluck (the Hann-weighted "after" window then holds
+        // most of the new note); take 9's A2: peak 2.68 s, pluck 2.70 s
+        const onset = tb + PEAK_LEAD
+        const p = refine(onset, r.p)
+        const q = p !== cur.pitch && Math.abs(p - cur.pitch) !== 12 ? plucked(onset, p, cur.pitch) : null
+        // a bass line changes string by an octave or less; a far-off pitch is a touched
+        // harmonic or fret noise (take 1's galop: G#1 → A#3)
+        if (q !== null && Math.abs(q - cur.pitch) !== 12 && Math.abs(q - cur.pitch) <= 12 && (nextPitch === undefined || Math.abs(q - nextPitch) <= 12)) {
+          out.push({ ...cur, duration: onset - cur.start })
+          cur = { ...cur, pitch: q, start: onset, duration: end - onset, legato: false, rise: rb }
+          t = tb + 0.1
+          continue
+        }
+      }
+      t += hop
+    }
+    cur.duration = end - cur.start
+    // a pitch-change split that only repeats the note just found: one note
+    const last = out[out.length - 1]
+    if (cur.legato && last?.pitched && last.pitch === cur.pitch && Math.abs(last.start + last.duration - cur.start) < 0.02) {
+      last.duration = end - last.start
+      continue
+    }
+    out.push(cur)
+  }
+  return out
 }
 
 /**

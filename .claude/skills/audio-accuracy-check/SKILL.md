@@ -52,6 +52,7 @@ Real takes, session 2 end (Node, whole take, sensitivity 2): BR1–BR4 every rif
 Round 9 (2026-12-10):
 - BR7 (riff 2 twice, ~130 then ~140, click off): 72/72, 0 extra, 7th position throughout. `tempoTakes.test.ts` asserts markings at bars [1, 9] (129, 147) and at least 70/72 on the beat (two A2s were played a 16th late).
 - BR8 (riff 1 ×4, steady 132): 32/32, 0 extra.
+- BR9 (riff 2, steady 135, notes plucked over a still-ringing string): 36/36, 0 extra, 36/36 on the beat (round 10, `findCrossStringPlucks`).
 Also run the take on the **Android emulator** (upload from /sdcard/Download): the creator asked for this on every change.
 
 Fast check without the browser: `npx vitest run src/audio/realTakes.test.ts --reporter=verbose` scores the waveform detector on every `.test-audio/<name>.wav` that has a `<name>.json` (`{ a4, notes, from?, to? }`). Env `RISE=<dB>` tries another attack threshold, and `SPLIT=0` turns legato splitting off.

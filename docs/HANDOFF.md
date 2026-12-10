@@ -168,6 +168,27 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
     - Takes 1–6 and the synthetic takes are unchanged. 82 tests pass.
   - Verified in Node, in a browser upload (BR7, BR8, and the title change) and in an Android emulator upload (BR7: "Tempo 129 (detected) then bar 9: 147", 72 notes · 16 bars, frets right to bar 16).
   - Installers rebuilt 13:21.
+- Round 10 (2026-12-10 16:04): `BassRecording9.wav` + `basstabs9.txt`: riff 2 once, tempo not stated (measured 135).
+  - First result: 34/36 with 2 extras.
+    - The A2 after the opening D2 came 0.35 s late.
+    - D3 at 6.9 s was read as D2.
+    - E2 at 13.45 s was read as E3.
+  - Cause: the creator holds the hand in position, so D2 (G7) keeps ringing while A2 (C9) and D3 (F9) are plucked on other strings. The overall loudness does not rise at all (no attack), and the waveform's period is a mix of both strings. A2's own band rose 26 dB.
+  - Fixes in `monoDetect`:
+    1. **`findCrossStringPlucks`** (new). It computes log spectra (2048-point FFT, Hann, every 10 ms, on demand), and for each pitch the mean level of harmonics 1–3. Inside each note, and at each pitch-change split, it looks for a pitch whose harmonics rose ≥ 10 dB (window 50 ms after vs 50 ms before). Guards against false notes, each tuned on takes 1–9:
+       - the new pitch's own fundamental rose ≥ 10 dB, and ≥ 8 dB more than at 1.5 × f (a tone, not noise)
+       - a lower note (−12, −19, −24) whose fundamental rose as clearly is the note (an F2 pluck lifts C4, its 3rd harmonic)
+       - open strings are left to `dropStringNoise` (rings after a lifted finger)
+       - no semitone moves (spectral resolution); new notes within an octave of the current and next notes (touched harmonics in the galop)
+       - the new fundamental no more than 12 dB under the ringing note's
+       - a pitch-change split is re-pitched only when the waveform pitch's own fundamental is essentially absent (D3 over D2: D2 is 60 dB down)
+       - the onset is the rise peak + 20 ms (the peak leads the pluck); pitch-change splits are moved back to their own rise peak
+    2. The octave-too-high rule triggers on 7+ semitone leaps (was 9). E2 read as E3: leap 7 from A2.
+  - Result:
+    - BR9: 36/36, 0 extra, every note on the beat, steady 135, 7th-position frets (asserted in `tempoTakes.test.ts`).
+    - Takes 1–8 and the synthetic takes are unchanged. 84 tests pass.
+  - Verified in Node, a browser upload (the tab equals `basstabs9.txt` bar for bar) and an Android emulator upload ("Tempo 135 (detected)", 36 notes · 8 bars).
+  - Installers rebuilt 16:22.
 
 ## 3. What was implemented (by area)
 

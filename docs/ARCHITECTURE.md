@@ -81,7 +81,8 @@ AudioBuffer (recording or decoded file)
 Transcriber.extract(sensitivity, range)   outputToNotesPoly(copies of the cache) → noteFramesToTime (cheap, repeatable)
   bass + single notes → detectMonoNotes (monoDetect.ts): attacks on the band-limited loudness
     envelope (30 ms window), pitch = median of yinLowest readings, legato splits, splitReplucks
-    (one-period envelope: galops) → fixOctaveLeaps (2nd-harmonic reads) → dropStringNoise (open-string rings, touches, brushes)
+    (one-period envelope: galops) → findCrossStringPlucks (a note plucked on another string while the
+    previous one rings: harmonic-rise spectra, 93 ms FFT every 10 ms) → fixOctaveLeaps (2nd-harmonic reads) → dropStringNoise (open-string rings, touches, brushes)
     → fillFromModel for unpitched attacks
   otherwise:
   → correctFundamentals (single notes only; fundamental.ts): YIN on the model input after each

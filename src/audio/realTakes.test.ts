@@ -69,6 +69,7 @@ const takes = [
   { name: 'BassRecording6', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // same riff (basstabs5.txt)
   { name: 'BassRecording7', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 twice, ~130 then ~140, no click (basstabs6.txt)
   { name: 'BassRecording8', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 1 x4 (basstabs7.txt)
+  { name: 'BassRecording9', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 (basstabs9.txt)
   { name: 'dstd-bass-C-432-132bpm', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 1, maxExtra: 0 },
   { name: 'bass-line-100bpm', tuning: 'Bass 4 Standard (E)', minMatch: 1, maxExtra: 0.06 },
 ]

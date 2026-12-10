@@ -89,6 +89,9 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
     - one F2 read as F1
     - the title kept from the previous file
   - Awaiting the creator's re-test with the 13:21 build.
+- Round 10 (`BassRecording9`, riff 2, 135):
+  - Notes plucked on another string while the previous one still rings (hand held in position) are now found from the spectrum (new harmonics rising), not only from loudness.
+  - Result: 36/36, every note on the beat. Awaiting re-test with the 16:22 build.
 
 ## ⬜ Step 4: Editor engine (the core of the app)
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.
