@@ -145,11 +145,11 @@ export class FileBackend implements VaultBackend {
     return { meta, gp: await this.fs.readBytes(`songs/${id}.gp`) }
   }
 
-  saveSong(meta: SongMeta, gp: Uint8Array) {
+  saveSong(meta: SongMeta, gp: Uint8Array, opts: { keepVersion?: boolean } = {}) {
     return this.serial(async () => {
       const lib = await this.library()
       const path = `songs/${meta.id}.gp`
-      if (await this.fs.exists(path)) {
+      if (opts.keepVersion !== false && (await this.fs.exists(path))) {
         const old = await this.fs.readBytes(path)
         if (!sameBytes(old, gp)) await this.keepVersion(meta.id, old)
       }

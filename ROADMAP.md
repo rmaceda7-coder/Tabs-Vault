@@ -105,7 +105,7 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
 - Saving a transcription asks for a name, prefilled with a free one ("Recording 1", "Recording 2"…). User guide written (`docs/USER_GUIDE.md`).
 - Round 12 (`Recording11`): the one missing note was a C3 read as the open C2 (a sympathetic G3 made them repeat together). Notes read on an open string that sound only even harmonics now move up an octave. Result: 36/36.
 
-## ⏳ Step 4: Editor engine (the core of the app), in progress
+## ✅ Step 4: Editor engine (the core of the app). Checkpoint passed 2026-12-10
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.
 - Editing model over alphaTab's Score: a cursor (track → bar → beat → string), commands and an undo/redo stack.
 - Commands: set or clear a fret, change duration (whole → 64th), dotted notes, triplets, rests, insert or delete beats and bars, copy/paste bars, change time signature and tempo.
@@ -113,6 +113,11 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
 - Re-render only the bar that changed, so editing stays fast on phones.
 - Autosave, plus tests for every command.
 - **Checkpoint:** you can type a full riff with the keyboard, then save, reopen and play it.
+- Built:
+  - **✎ Edit** in the song view: keyboard and click/tap editing, undo/redo, bar validation (red = too long, dashed yellow = not full), autosave
+  - every command has a test
+  - verified in the browser and on the Android emulator
+- Still open: re-render only the changed bar (the whole tab re-renders today; fast enough so far), and adding a transcription as a track of an existing song.
 
 ## ⬜ Step 5: Editor input and techniques
 - Desktop keyboard: number keys enter frets, arrows move the cursor, `+`/`-` change the duration, and shortcuts toggle techniques.

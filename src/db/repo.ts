@@ -82,7 +82,7 @@ export const saveBand = async (band: Band) => (await vault()).saveBand(band)
 export const deleteBand = async (id: string) => (await vault()).deleteBand(id)
 export const listSongs = async (): Promise<SongMeta[]> => (await vault()).listSongs()
 export const getSong = async (id: string): Promise<StoredSong | null> => (await vault()).getSong(id)
-export const saveSong = async (meta: SongMeta, gp: Uint8Array) => (await vault()).saveSong(meta, gp)
+export const saveSong = async (meta: SongMeta, gp: Uint8Array, opts?: { keepVersion?: boolean }) => (await vault()).saveSong(meta, gp, opts)
 export const deleteSong = async (id: string) => (await vault()).deleteSong(id)
 export const listVersions = async (id: string) => (await vault()).listVersions?.(id) ?? []
 export const getVersion = async (id: string, stamp: number) => (await vault()).getVersion?.(id, stamp) ?? null

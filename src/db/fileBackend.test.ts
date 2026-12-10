@@ -37,6 +37,18 @@ describe('FileBackend', () => {
     expect((await v.getSong('s'))!.gp).toEqual(bytes(MAX_VERSIONS + 2))
   })
 
+  it('editor autosaves: one version for the session, later saves overwrite', async () => {
+    const v = new FileBackend(new MemoryFs())
+    await v.saveSong(meta('s'), bytes(1)) // the song before editing
+    await v.saveSong(meta('s'), bytes(2)) // first autosave keeps bytes(1) in history
+    await v.saveSong(meta('s'), bytes(3), { keepVersion: false })
+    await v.saveSong(meta('s'), bytes(4), { keepVersion: false })
+    const versions = await v.listVersions('s')
+    expect(versions.length).toBe(1)
+    expect(await v.getVersion('s', versions[0].stamp)).toEqual(bytes(1))
+    expect((await v.getSong('s'))!.gp).toEqual(bytes(4))
+  })
+
   it('does not create a version when content is unchanged', async () => {
     const v = new FileBackend(new MemoryFs())
     await v.saveSong(meta('s'), bytes(7))

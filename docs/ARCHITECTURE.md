@@ -4,7 +4,7 @@
 
 ```
 ┌──────────────── React UI (src/app, src/components) ────────────────┐
-│ Library ─ SongView (practice) ─ AudioImport (audio → tab)           │
+│ Library ─ SongView (practice, ✎ edit) ─ AudioImport (audio → tab)   │
 │ Dialogs (in-app confirm/alert/prompt/choose) · TabViewer · InputCheck│
 └───────────────┬───────────────────────────┬────────────────────────┘
                 │                           │
@@ -28,7 +28,10 @@ Navigation is a tiny Zustand store (`src/app/store.ts`): `view = library | song(
 |---|---|
 | `src/App.tsx` | Top bar, view switch, `DialogHost` |
 | `src/app/Library.tsx` | Bands sidebar, search/filter, song cards, New song dialog, Import, Backup menu, Audio → tab entry |
-| `src/app/SongView.tsx` | Practice view: player controls, tracks (solo/mute), details, history, export, delete |
+| `src/app/SongView.tsx` | Practice view: player controls, tracks (solo/mute), details, history, export, delete; **✎ Edit** mounts `EditorSession` and reloads from storage when done |
+| `src/editor/engine.ts` | **Tab editor engine** (Step 4): `TabEditor` with cursor (track → bar → beat → string, string 1 = lowest), commands (fret, clear, rest, duration, dot, triplet, insert/delete beat and bar, copy/paste bar, time signature, tempo), undo/redo (JSON snapshots, 200 steps, two-digit frets folded into one step), bar validation (`barStatus`, `invalidBars`, ticks with dots/tuplets) |
+| `src/editor/EditorSession.tsx` | Edit mode UI: toolbar, status line, keyboard map, click-to-cursor (`beatMouseDown` / `noteMouseDown`, needs `includeNoteBounds`), cursor + bad-bar overlay from `api.boundsLookup`, autosave 1.2 s after the last edit |
+| `src/core/io/titles.ts` | `uniqueTitle`: free library names ("Riff 2", "Recording 1"…) |
 | `src/app/AudioImport.tsx` | Audio → tab screen: setup, input check, record/upload, analysis, result controls, save |
 | `src/app/backupActions.ts` | Export everything / one band; restore with duplicate strategy |
 | `src/app/store.ts` | View + cached bands/songs |
@@ -66,6 +69,20 @@ Write path: queue → keep old version (if bytes changed) → write `*.tmp` → 
 Backup `.tabsvault`: zip with `manifest.json { format: "tabsvault-backup", version: 1, createdAt, bands, songs }` + `songs/<id>.gp`.
 
 Local settings (`localStorage`): `tv.volume`, `tv.audioSetup`, `tv.customTunings`. These are **not** in backups yet.
+
+## Tab editor (Step 4)
+
+```
+SongView ✎ Edit ─▶ EditorSession ─▶ TabEditor(loadScore(gp))
+   keyboard / toolbar / clicks ──▶ command ──▶ snapshot (undo) ─ mutate model ─ rebuild via JSON
+   onChange(version↑) ──▶ api.renderScore(editor.score, [track]) ──▶ renderFinished ──▶ overlay
+                      └─▶ autosave: exportGp7 ─ saveSong(meta, gp, { keepVersion: first save only })
+```
+
+- Commands edit **alphaTab's own model**, so everything an imported Guitar Pro file carries survives editing. Arrays are spliced directly, then the score is rebuilt through `JsonConverter` (scoreToJsObject → jsObjectToScore), which recomputes indexes, links and tuplet groups. The same JSON form is the undo snapshot.
+- An empty bar is stored as one whole rest. The first edit there splits it into one rest per beat (`editableVoice`), so a typed fret is a quarter note in 4/4.
+- History: the first autosave of a session keeps the pre-edit song as a version; later autosaves overwrite (`saveSong(..., { keepVersion: false })`).
+- Re-render: the whole score is re-rendered after each edit (alphaTab 1.9 has no public per-bar render). Fine for riffs and songs tested so far; measure on long songs on a phone before optimising.
 
 ## Player (alphaTab)
 - `TabViewer` creates `AlphaTabApi` with `PlayerMode.EnabledSynthesizer`, soundfont `/soundfont/sonivox.sf2`, fonts `/font/` (copied by `@coderline/alphatab-vite`), scroll element = the viewer's own container (`ScrollMode.Continuous`).

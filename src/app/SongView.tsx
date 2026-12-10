@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ask } from '../components/Dialogs'
 import * as alphaTab from '@coderline/alphatab'
 import { useApp } from './store'
@@ -6,6 +6,7 @@ import { deleteSong, getSong, getVersion, listVersions, saveSong, type SongMeta 
 import { TabViewer } from '../components/TabViewer'
 import { safeFileName, saveBytes } from '../platform/files'
 import { exportGp7, loadScore, summarize } from '../core/io/gp'
+import { EditorSession } from '../editor/EditorSession'
 
 const fmt = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -38,6 +39,12 @@ export function SongView({ id }: { id: string }) {
   const [notation, setNotation] = useState(false)
   const [horizontal, setHorizontal] = useState(false)
   const [editing, setEditing] = useState(false)
+  // Tab editor (Step 4): while on, the viewer shows the editor's score and saves go to `latest`;
+  // the viewer reloads from storage when editing ends.
+  const [editMode, setEditMode] = useState(false)
+  const [overlay, setOverlay] = useState<ReactNode>(null)
+  const editingRef = useRef(false)
+  const latest = useRef<{ meta: SongMeta; gp: Uint8Array } | null>(null)
 
   useEffect(() => {
     getSong(id).then((s) => (s ? setSong(s) : setMissing(true)))
@@ -90,6 +97,32 @@ export function SongView({ id }: { id: string }) {
   if (!song) return <div className="empty">Loading…</div>
 
   const tracks = score?.tracks ?? []
+
+  async function saveEdited(edited: alphaTab.model.Score, first: boolean) {
+    const base = latest.current?.meta ?? song!.meta
+    const gp = exportGp7(edited)
+    const sum = summarize(edited)
+    const meta: SongMeta = { ...base, tempo: sum.tempo, tracks: sum.tracks, updatedAt: Date.now() }
+    // the first save of a session keeps the song as it was before editing in its history
+    await saveSong(meta, gp, { keepVersion: first })
+    latest.current = { meta, gp }
+    await refresh()
+    if (!editingRef.current) setSong(latest.current)
+  }
+
+  function startEdit() {
+    api?.stop()
+    latest.current = null
+    editingRef.current = true
+    setEditMode(true)
+  }
+
+  function endEdit() {
+    editingRef.current = false
+    setEditMode(false)
+    setOverlay(null)
+    if (latest.current) setSong(latest.current)
+  }
 
   function showTrack(i: number) {
     if (!api || !score) return
@@ -194,10 +227,11 @@ export function SongView({ id }: { id: string }) {
           <h1>{song.meta.title}</h1>
           <span className="muted">{bandName}{song.meta.tags.length ? ' · ' + song.meta.tags.join(', ') : ''}</span>
         </div>
-        <button onClick={() => setEditing(true)}>Details</button>
-        <button onClick={showHistory}>History</button>
+        {!editMode && <button className="primary" onClick={startEdit} disabled={!api} title="Edit notes and rhythm">✎ Edit</button>}
+        <button onClick={() => setEditing(true)} disabled={editMode}>Details</button>
+        <button onClick={showHistory} disabled={editMode}>History</button>
         <button onClick={() => saveBytes(song.gp, safeFileName(song.meta.title) + '.gp', [{ name: 'Guitar Pro', extensions: ['gp'] }]).catch((e) => ask.confirm('Export failed: ' + e))}>Export .gp</button>
-        <button className="danger" onClick={remove}>Delete</button>
+        <button className="danger" onClick={remove} disabled={editMode}>Delete</button>
       </header>
 
       <div className="practice-bar">
@@ -238,7 +272,11 @@ export function SongView({ id }: { id: string }) {
         </div>
       )}
 
-      <TabViewer data={song.gp} onApi={setApi} />
+      {editMode && api && (
+        <EditorSession api={api} gp={song.gp} track={track} save={saveEdited} setOverlay={setOverlay} onExit={endEdit} />
+      )}
+
+      <TabViewer data={song.gp} onApi={setApi}>{editMode ? overlay : null}</TabViewer>
 
       {editing && <DetailsDialog meta={song.meta} onClose={() => setEditing(false)} onSave={saveDetails} />}
     </div>

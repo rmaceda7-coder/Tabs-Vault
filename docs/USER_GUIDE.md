@@ -2,15 +2,16 @@
 
 TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing into a tab. It runs on Windows and Android.
 
-This guide covers what the app does today. The note-by-note tab editor and photo import are still to come (see [What's coming](#whats-coming)).
+This guide covers what the app does today. Techniques in the editor (bends, slides…), a touch fret pad and photo import are still to come (see [What's coming](#whats-coming)).
 
 **Contents**
 1. [Install](#1-install)
 2. [The library](#2-the-library)
 3. [Practising a song](#3-practising-a-song)
 4. [Audio → tab: turn your playing into a tab](#4-audio--tab-turn-your-playing-into-a-tab)
-5. [Backups and where your songs live](#5-backups-and-where-your-songs-live)
-6. [Troubleshooting](#6-troubleshooting)
+5. [Editing a tab](#5-editing-a-tab)
+6. [Backups and where your songs live](#6-backups-and-where-your-songs-live)
+7. [Troubleshooting](#7-troubleshooting)
 7. [What's coming](#whats-coming)
 
 ---
@@ -29,7 +30,7 @@ Updating keeps your songs: install the new version over the old one.
 2. Allow **Install unknown apps** for the app you opened it with (Files, Chrome…) when Android asks.
 3. The first time you record, allow microphone access (**While using the app**).
 
-Installing a new APK over the old one keeps your songs. Uninstalling the app deletes them, so make a [backup](#5-backups-and-where-your-songs-live) first.
+Installing a new APK over the old one keeps your songs. Uninstalling the app deletes them, so make a [backup](#6-backups-and-where-your-songs-live) first.
 
 ---
 
@@ -43,7 +44,7 @@ The library is the first screen. It lists every song as a card with its band, te
 - **+ New song** creates an empty song. Give it a title, band, tempo, number of bars and one or more tracks with their tunings (standard, drop, D standard, or your own custom tuning).
 - **Import file** adds Guitar Pro 3–8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`) or Capella (`.capx`) files, or restores a TabsVault backup (`.tabsvault`). You can pick several files at once.
 - **🎙 Audio → tab** turns a recording into a tab ([section 4](#4-audio--tab-turn-your-playing-into-a-tab)).
-- **Backup** saves or restores your songs ([section 5](#5-backups-and-where-your-songs-live)).
+- **Backup** saves or restores your songs ([section 6](#6-backups-and-where-your-songs-live)).
 - An empty library offers **Add a demo song** so you can try playback straight away.
 
 ---
@@ -64,6 +65,7 @@ Open a song from the library. The tab is shown with a cursor that follows the mu
 | **Notation** | Shows standard notation above the tab |
 | **Page / Horizontal** | Page layout, or one long line that scrolls |
 | Tracks | Click a track name to show it. **S** solos it, **M** mutes it |
+| **✎ Edit** | Edit notes and rhythm ([section 5](#5-editing-a-tab)) |
 | **Details** | Title, band, tags and notes |
 | **History** | Restores one of the last 10 saved versions of the song |
 | **Export .gp** | Saves the song as a Guitar Pro file (opens in Guitar Pro, TuxGuitar, MuseScore) |
@@ -132,7 +134,7 @@ Saved transcriptions are tagged *from audio* (and *A=432* when you use another r
 - **One part only.** A full band mix confuses the note finder.
 - **A clean sound works best**: direct input, no heavy distortion or effects.
 - **Play steadily on the beat** after the count-in. Notes played very close to half-way between two grid positions are written as the simpler rhythm.
-- Letting strings ring, holding your hand in position, fast galops and held notes with vibrato are all handled. If a note still comes out wrong, the editor (coming next) will let you fix it.
+- Letting strings ring, holding your hand in position, fast galops and held notes with vibrato are all handled. If a note still comes out wrong, fix it in the [editor](#5-editing-a-tab).
 
 ### 4.8 What the frets are based on
 
@@ -140,7 +142,47 @@ The app picks strings and frets the way a player would. It keeps the hand in one
 
 ---
 
-## 5. Backups and where your songs live
+## 5. Editing a tab
+
+Open a song and press **✎ Edit**. A green bar of editing tools appears above the tab, and a green box marks the **cursor**: one beat, on one string. Edits are saved automatically about a second after you stop (*saved* / *unsaved* at the end of the status line). Press **✓ Done** (or **Esc**) to finish.
+
+The status line tells you where you are: *Bar 2 · beat 3 · string C2 · fret 9 · quarter*.
+
+### Moving the cursor
+- **Click or tap a note** to put the cursor on it (its string included). Click a beat to go to that beat.
+- **← →** move to the previous / next beat. At the end of a bar that is not full yet, **→** adds a beat; at the end of the last bar it adds a bar. So you can type a riff straight through.
+- **↑ ↓** move to the next higher / lower string.
+- **Ctrl+← / Ctrl+→** jump to the previous / next bar.
+
+### Notes and rests
+- **Type a fret number** to put a note on the cursor's string. Two digits typed quickly make one fret (**1** then **2** = 12). Typing on a string that already has a note replaces it; typing on another string of the same beat makes a chord.
+- On a phone, tap **Fret…** and enter the number.
+- **Delete** (or **✕**) removes the note on the cursor's string. **R** (or **Rest**) turns the whole beat into a rest.
+
+### Rhythm
+- **+** makes the note longer, **−** shorter (whole, half, quarter, 8th, 16th, 32nd, 64th), or tap the note-length buttons.
+- **.** (or **•**) adds or removes a dot. **T** (or **3**) makes it a triplet.
+- Each bar must add up to its time signature. A bar that is **too long** gets a red box, and one that is **not full yet** gets a dashed yellow box. The status line says how many bars need fixing.
+
+### Beats and bars
+| Button | Key | What it does |
+|---|---|---|
+| **+Beat** | Insert | Adds a beat (a rest of the same length) at the cursor |
+| **−Beat** | Ctrl+Delete | Removes the beat at the cursor |
+| **+Bar** | | Adds an empty bar after this one (in every track) |
+| **−Bar** | | Removes this bar (in every track) |
+| **Copy** / **Paste** | Ctrl+C / Ctrl+V | Copies this bar and pastes it over another |
+| **4/4** | | Changes the time signature from this bar on |
+| **Tempo…** | | Puts a tempo marking at this bar |
+
+### Undo
+**↶** / **Ctrl+Z** undoes the last edit; **↷** / **Ctrl+Y** redoes it. You can go back up to 200 steps.
+
+The first automatic save of an editing session keeps the song as it was before you started in its **History**, so you can always go back to the version before your edits.
+
+---
+
+## 6. Backups and where your songs live
 
 **Backup** in the library offers:
 
@@ -161,7 +203,7 @@ Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kep
 
 ---
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Problem | What to do |
 |---|---|
@@ -174,12 +216,14 @@ Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kep
 | Missing quiet or very fast notes | Raise the **Sensitivity** |
 | The click is heard in the recording | Use headphones, or turn the click off and rely on the count-in |
 | Install over an old version fails | Close TabsVault first, then run the installer again |
+| Typing in the editor does nothing | Click on the tab once (the keyboard goes to the page, not a text box) |
+| A bar has a red or yellow box | Its notes do not add up to the time signature: change a length, or add / remove a beat |
 
 ---
 
 ## What's coming
 
-- **Tab editor**: change any note, fret or duration with the keyboard or by touch, with undo and redo. You can then correct a transcription by hand.
+- **Editor, part 2**: a touch fret pad and fretboard for phones, hearing each note as you enter it, techniques (hammer-on, pull-off, slide, bend, vibrato, palm mute, slap/pop…), and track settings (tuning, capo, adding tracks).
 - **Photo → tab**: turn a photo of a written tab or chord chart into an editable song.
 - **Sharing** with bandmates, chord boxes, and signed installers.
 

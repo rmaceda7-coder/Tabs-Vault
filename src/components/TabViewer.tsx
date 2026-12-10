@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import * as alphaTab from '@coderline/alphatab'
 
 export interface TabViewerProps {
@@ -6,20 +6,23 @@ export interface TabViewerProps {
   data: Uint8Array
   /** Called once the API exists, and again with null on unmount. */
   onApi: (api: alphaTab.AlphaTabApi | null) => void
+  /** Drawn over the rendered tab, in alphaTab's coordinates (the editor cursor). */
+  children?: ReactNode
 }
 
 /**
  * Wraps the alphaTab renderer + player. The outer element is the scroll
  * container, so the play cursor auto-scrolls the page like Guitar Pro.
  */
-export function TabViewer({ data, onApi }: TabViewerProps) {
+export function TabViewer({ data, onApi, children }: TabViewerProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!hostRef.current || !scrollRef.current) return
     const api = new alphaTab.AlphaTabApi(hostRef.current, {
-      core: { fontDirectory: '/font/' },
+      // note bounds: clicking a note in edit mode picks its string
+      core: { fontDirectory: '/font/', includeNoteBounds: true },
       // Smaller notation on phones so a full bar line fits the screen width.
       display: { layoutMode: alphaTab.LayoutMode.Page, scale: window.innerWidth < 720 ? 0.75 : 1.0 },
       notation: {},
@@ -46,7 +49,10 @@ export function TabViewer({ data, onApi }: TabViewerProps) {
 
   return (
     <div className="tab-scroll" ref={scrollRef}>
-      <div className="tab-host" ref={hostRef} />
+      <div className="tab-layer">
+        <div className="tab-host" ref={hostRef} />
+        {children}
+      </div>
     </div>
   )
 }

@@ -12,7 +12,7 @@ type Request =
   | { kind: 'confirm'; message: string; okLabel: string; danger: boolean; resolve: (v: boolean) => void }
   | { kind: 'alert'; message: string; okLabel: string; resolve: (v: boolean) => void }
   | { kind: 'choose'; message: string; choices: Choice<string>[]; resolve: (v: string | null) => void }
-  | { kind: 'prompt'; message: string; okLabel: string; initial: string; resolve: (v: string | null) => void }
+  | { kind: 'prompt'; message: string; okLabel: string; initial: string; numeric?: boolean; resolve: (v: string | null) => void }
 
 const useDialogs = create<{ current: Request | null }>(() => ({ current: null }))
 
@@ -33,9 +33,10 @@ export const ask = {
       useDialogs.setState({ current: { kind: 'choose', message, choices, resolve: resolve as (v: string | null) => void } }),
     )
   },
-  prompt(message: string, initial = '', okLabel = 'OK'): Promise<string | null> {
+  /** `numeric`: phones show the number keyboard (frets, tempo). */
+  prompt(message: string, initial = '', okLabel = 'OK', opts: { numeric?: boolean } = {}): Promise<string | null> {
     return new Promise((resolve) =>
-      useDialogs.setState({ current: { kind: 'prompt', message, initial, okLabel, resolve } }),
+      useDialogs.setState({ current: { kind: 'prompt', message, initial, okLabel, numeric: opts.numeric, resolve } }),
     )
   },
 }
@@ -89,7 +90,7 @@ export function DialogHost() {
         onKeyDown={(e) => { if (e.key === 'Escape') close(false) }}
       >
         <p>{current.message}</p>
-        {current.kind === 'prompt' && <input ref={inputRef} autoFocus value={value} onChange={(e) => setValue(e.target.value)} />}
+        {current.kind === 'prompt' && <input ref={inputRef} autoFocus value={value} inputMode={current.numeric ? 'numeric' : undefined} onChange={(e) => setValue(e.target.value)} />}
         <div className="actions">
           {current.kind !== 'alert' && <button type="button" onClick={() => close(false)}>Cancel</button>}
           <button type="submit" autoFocus={current.kind !== 'prompt'} className={current.kind === 'confirm' && current.danger ? 'primary danger-fill' : 'primary'}>

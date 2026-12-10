@@ -33,7 +33,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 2 | File storage, crash safety, history, migration, `.tabsvault` backup/restore | ✅ done, tested by user |
 | 3 | Audio → tab (record / upload) | ✅ **checkpoint passed** (2026-12-10): "great advance"; takes 1–13 note-exact |
 | 3b | Automatic tempo + tempo changes (tempo map) | ✅ done (take 7: 129 → 147 at bar 9) |
-| 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ⏳ in progress |
+| 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ✅ **checkpoint passed** (2026-12-10): "editor does the work as expected" |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ⬜ |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
@@ -231,7 +231,36 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
     - no title (or "Untitled") becomes "Recording 1", "Recording 2"…
   - Pressing Save on the suggestion, or clearing it, keeps the default. Cancel does not save.
   - Verified in the browser: two untitled saves became "Recording 1" and "Recording 2"; a typed "Riff two in D" was kept.
-- **User guide** written: `docs/USER_GUIDE.md` (install, library, practice, Audio → tab, saving, tips, backups, troubleshooting). Keep it current with every user-facing change.
+- **User guide** written: `docs/USER_GUIDE.md` (install, library, practice, Audio → tab, saving, tips, editing, backups, troubleshooting). Keep it current with every user-facing change.
+
+### Step 4 (2026-12-10): editor engine. Checkpoint passed (creator: "so far so good, editor does the work as expected")
+- `src/editor/engine.ts` (`TabEditor`):
+  - cursor: track → bar → beat → string (alphaTab string 1 = lowest)
+  - commands: set/clear fret, rest, duration and step, dot, triplet, insert/delete beat, insert/delete bar (all tracks), copy/paste bar, time signature (from this bar on), tempo marking
+  - undo/redo of every step (200), with the cursor
+  - bar validation in ticks
+  - `moveRight` adds a beat in an unfull bar and a bar after the last one, so a riff can be typed straight through
+  - edits go on the alphaTab model and are rebuilt via JSON; see ARCHITECTURE "Tab editor"
+- `src/editor/EditorSession.tsx`:
+  - **✎ Edit** in the song view: toolbar, status line, keyboard (digits with two-digit frets as one undo step, arrows, ±, `.`, T, R, Del, Insert, Ctrl+Z/Y/C/V, Esc)
+  - click or tap a note to place the cursor (TabViewer now sets `core.includeNoteBounds`)
+  - cursor and bad-bar overlay (red = too long, dashed yellow = not full)
+  - autosave 1.2 s after the last edit; the first save keeps the pre-edit version in History (`saveSong` option `keepVersion`)
+  - Fret and Tempo prompts open the number keyboard on phones (`ask.prompt(..., { numeric })`)
+- Tests:
+  - `engine.test.ts`: 15 tests, every command checked through a GP7 export and reload
+  - `fileBackend.test.ts`: one version per editing session
+- Verified in the browser:
+  - typed riff 2 (2 bars, quarters and 8ths, a two-digit fret) by keyboard → autosaved → Done → reopened → played (0:02 of 0:04)
+  - over-long bar marked, then undone; empty-bar cursor row; click-to-cursor picks the string
+  - a transcription ("Riff 12", 39 notes, from Audio → tab) edited and reopened with name and notes intact
+- Verified on the Android emulator:
+  - save prompt "Recording 1"; Edit; tap a note → cursor on string C2; Fret… with the number keypad → 5
+  - autosaved; one history version on disk
+- Not done yet (carried into Step 5 or later):
+  - per-bar re-render
+  - "add a transcription as a track to an existing song"
+  - a touch fret pad (phones use **Fret…**)
 
 ## 3. What was implemented (by area)
 
@@ -306,18 +335,15 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-1. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`). Add custom tunings to `.tabsvault` backups.
-2. **Step 4: editor engine** (agent `tab-editor-engineer`):
-   - cursor (track → bar → beat → string)
-   - command objects with undo/redo
-   - set/clear fret; duration, dots, tuplets, rests
-   - insert/delete beats and bars, copy/paste, time signature and tempo changes
-   - bar-length validation, autosave through `saveSong` (history already handled)
-   - "add transcription as a track to an existing song"
-   Build Scores through the **alphaTab model API** (no alphaTex), then `score.finish()` and re-render.
-3. **Step 5: editor input**: desktop keyboard, Android touch fret pad, techniques, track settings (tuning, capo, strings).
-4. **Step 6: photo → tab** (agent `photo-import-engineer`): ASCII-tab parser first (free, local), then Claude vision with a strict JSON schema and a review screen.
-5. **Step 9 groundwork:** release signing (Android keystore, Windows code signing), a smaller APK (release build), versioning.
+1. **Step 5: editor input and techniques** (agent `tab-editor-engineer`). This is the next roadmap step.
+   - Phone: an on-screen fret pad and duration buttons (replacing the **Fret…** prompt), and tapping any string line (also where there is no note yet).
+   - Hear each note as it is entered.
+   - Techniques: hammer-on/pull-off, slide, bend, vibrato, palm mute, dead note, let ring, tie, accent, slap/pop.
+   - Track settings: name, tuning, strings, capo; add or remove tracks.
+   - Carry-overs from Step 4: add a transcription as a track to an existing song; per-bar re-render if long songs get slow on the phone.
+2. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`). Add custom tunings to `.tabsvault` backups.
+3. **Step 6: photo → tab** (agent `photo-import-engineer`): ASCII-tab parser first (free, local; the creator's `basstabs*.txt` files are ready-made test cases), then Claude vision with a strict JSON schema and a review screen.
+4. **Step 9 groundwork:** release signing (Android keystore, Windows code signing), a smaller APK (release build), versioning.
 
 ---
 

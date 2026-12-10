@@ -26,7 +26,8 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 | 2 | File storage with crash safety and version history, `.tabsvault` backup / restore | **Done** |
 | 3 | **Audio → tab**: record or upload one guitar/bass part, with input check, tuner, custom tunings and reference pitch (e.g. A = 432 Hz) | **Done**: the creator's real bass takes come out note-exact |
 | 3b | Automatic tempo, with tempo changes written into the tab | **Done** |
-| 4–5 | Note-by-note tab editor (keyboard + touch), techniques, undo/redo | Next |
+| 4 | Tab editor engine: **✎ Edit** with keyboard and tap, undo/redo, bar validation, autosave | **Done** |
+| 5 | Editor input: touch fret pad, techniques, track settings | Next |
 | 6 | Photo → tab (Claude vision) and paste-ASCII-tab import | Planned |
 | 7–9 | Sharing with bandmates, chord boxes and polish, signed release | Planned |
 
@@ -48,6 +49,10 @@ npm run build      # production build in dist/
 - **History** restores one of the last 10 saved versions of a song.
 - **S** solos a track and **M** mutes it. Click a track's name to show it.
 - **Notation** shows standard notation above the tab. **Page/Horizontal** switches the layout.
+
+## Editing
+
+Open a song and press **✎ Edit**. Type fret numbers, move with the arrow keys (→ at the end of a bar adds beats and bars, so a riff can be typed straight through), change lengths with **+** / **−**, and undo with **Ctrl+Z**. On a phone, tap a note and use **Fret…**. Bars that don't add up to the time signature are marked, and edits save automatically. See the [user guide](docs/USER_GUIDE.md#5-editing-a-tab).
 
 ## Audio → tab
 
@@ -84,6 +89,7 @@ src/
   core/io/      Guitar Pro import/export, library helpers
   core/model/   new-song builder, tunings, demo song
   audio/        audio → tab: recorder, model worker, note cleanup, rhythm, frets
+  editor/       tab editor: engine (cursor, commands, undo/redo, validation) and the edit-mode UI
   db/           library storage: file vault (native) / IndexedDB (web), migration
   platform/     native file dialogs and file access
 scripts/        make-test-audio.mjs (synthetic recordings for accuracy tests)

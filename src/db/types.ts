@@ -32,7 +32,8 @@ export interface VaultBackend {
   deleteBand(id: string): Promise<void>
   listSongs(): Promise<SongMeta[]>
   getSong(id: string): Promise<StoredSong | null>
-  saveSong(meta: SongMeta, gp: Uint8Array): Promise<void>
+  /** `keepVersion: false` overwrites without adding a history version (editor autosaves after the first). */
+  saveSong(meta: SongMeta, gp: Uint8Array, opts?: { keepVersion?: boolean }): Promise<void>
   deleteSong(id: string): Promise<void>
   /** Previous versions of a song, newest first (file backend only). */
   listVersions?(id: string): Promise<{ stamp: number }[]>
