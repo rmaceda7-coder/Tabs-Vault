@@ -21,6 +21,8 @@ const { SlideOutType, VibratoType, AccentuationType, BendType } = alphaTab.model
 /** Techniques the editor toggles (Step 5). Slap and pop belong to the beat, the rest to the note. */
 export type Technique = 'hammer' | 'slide' | 'bend' | 'vibrato' | 'palmMute' | 'dead' | 'letRing' | 'tie' | 'accent' | 'slap' | 'pop'
 export const TECHNIQUES: Technique[] = ['hammer', 'slide', 'bend', 'vibrato', 'palmMute', 'dead', 'letRing', 'tie', 'accent', 'slap', 'pop']
+/** Techniques that can be applied to a whole selection (the others join one note to its neighbour). */
+export const RANGE_TECHNIQUES: Technique[] = ['bend', 'vibrato', 'palmMute', 'dead', 'letRing', 'accent', 'slap', 'pop']
 
 /** A new track: name, GM program (27 clean guitar, 33 finger bass), tuning high string first (MIDI). */
 export interface TrackSpec { name: string; program: number; tuning: number[] }
@@ -34,8 +36,13 @@ export interface Cursor {
 }
 
 /** A copied bar: enough to paste notes and rhythm (techniques come with Step 5). */
+export interface ClipNote {
+  string: number; fret: number
+  palmMute: boolean; letRing: boolean; dead: boolean; accent: number; vibrato: number
+  slideOut: number; hammer: boolean; tie: boolean; bend: { offset: number; value: number }[] | null
+}
 export interface BarClip {
-  beats: { duration: number; dots: number; tuplet: [number, number] | null; notes: { string: number; fret: number }[] }[]
+  beats: { duration: number; dots: number; tuplet: [number, number] | null; slap: boolean; pop: boolean; notes: ClipNote[] }[]
 }
 
 export type BarStatus = 'ok' | 'under' | 'over'
@@ -80,6 +87,48 @@ function restBeats(num: number, den: number): Beat[] {
   })
 }
 
+/** A note length as the user picks it. */
+export interface Rhythm { duration: number; dots: number; triplet: boolean }
+
+function setRhythm(b: Beat, r: Rhythm) {
+  b.duration = r.duration as alphaTab.model.Duration
+  b.dots = r.dots
+  b.tupletNumerator = r.triplet ? 3 : -1
+  b.tupletDenominator = r.triplet ? 2 : -1
+}
+
+/** Plain and triplet rest lengths (ticks → duration), longest first. */
+const REST_UNITS: { ticks: number; duration: number; triplet: boolean }[] = [
+  ...[1, 2, 4, 8, 16, 32, 64].map((d) => ({ ticks: WHOLE_TICKS / d, duration: d, triplet: false })),
+  ...[2, 4, 8, 16, 32].map((d) => ({ ticks: (WHOLE_TICKS / d) * (2 / 3), duration: d, triplet: true })),
+].sort((a, b) => b.ticks - a.ticks)
+
+/**
+ * After beat `index`, when everything left in the bar is rests: replace those rests so the bar
+ * is exactly full again, each rest as long as its position on the beat allows (an 8th, then
+ * an 8th rest, a quarter rest, a half rest). Nothing changes when a note follows, or when the
+ * bar is already too long.
+ */
+function refillTrailingRests(voice: alphaTab.model.Voice, mb: alphaTab.model.MasterBar, index: number) {
+  const beats = voice.beats
+  if (beats.slice(index + 1).some((b) => b.notes.length > 0)) return
+  const expected = mb.timeSignatureNumerator * (WHOLE_TICKS / mb.timeSignatureDenominator)
+  let pos = beats.slice(0, index + 1).reduce((t, b) => t + beatTicks(b), 0)
+  if (pos > expected) return
+  beats.splice(index + 1)
+  while (pos < expected) {
+    const left = expected - pos
+    const unit = REST_UNITS.find((u) => u.ticks <= left + 0.5 && (pos % u.ticks < 0.5 || u.ticks - (pos % u.ticks) < 0.5))
+      ?? REST_UNITS.find((u) => u.ticks <= left + 0.5)
+    if (!unit) break
+    const b = new BeatClass()
+    setRhythm(b, { duration: unit.duration, dots: 0, triplet: unit.triplet })
+    b.voice = voice
+    beats.push(b)
+    pos += unit.ticks
+  }
+}
+
 function newBar(num: number, den: number): Bar {
   const bar = new BarClass()
   const v = new Voice()
@@ -107,6 +156,17 @@ export class TabEditor {
   score: Score
   cursor: Cursor
   clipboard: BarClip | null = null
+  /**
+   * The note length picked last (length button/key, dot, triplet, or the note just typed).
+   * A fret typed on a rest at the end of a bar takes this length, so a riff can be typed as
+   * "length, fret, →, fret…".
+   */
+  inputRhythm: Rhythm = { duration: 4, dots: 0, triplet: false }
+  /**
+   * Selection anchor (in the cursor's track): the selected beats run from here to the cursor.
+   * Length, dot, triplet, rest, delete and the note techniques apply to all of them.
+   */
+  selection: { bar: number; beat: number } | null = null
   private undoStack: { snap: unknown; cursor: Cursor; label: string }[] = []
   private redoStack: { snap: unknown; cursor: Cursor; label: string }[] = []
   private listeners = new Set<() => void>()
@@ -151,15 +211,90 @@ export class TabEditor {
     return { track, bar, beat, string }
   }
 
+  /** Moves the cursor; any selection ends (use `extendSelection` / `selectTo` to keep one). */
   moveTo(c: Partial<Cursor>) {
+    if (c.track !== undefined && c.track !== this.cursor.track) this.selection = null
+    else if (c.bar !== undefined || c.beat !== undefined) this.selection = null
     this.cursor = this.clamp({ ...this.cursor, ...c })
     this.emit(false)
   }
+
+  // ---------- selection (no undo) ----------
+
+  get hasSelection() { return this.selection !== null }
+
+  /** Selected beats as one range per bar, in order (just the cursor's beat when nothing is selected). */
+  selectionRanges(): { bar: number; from: number; to: number }[] {
+    const c = this.cursor
+    const a = this.selection
+    if (!a) return [{ bar: c.bar, from: c.beat, to: c.beat }]
+    const cur = { bar: c.bar, beat: c.beat }
+    const [start, end] = a.bar < cur.bar || (a.bar === cur.bar && a.beat <= cur.beat) ? [a, cur] : [cur, a]
+    const bars = staffOf(this.score, c.track).bars
+    const out: { bar: number; from: number; to: number }[] = []
+    for (let b = start.bar; b <= end.bar; b++) {
+      const n = bars[b].voices[0].beats.length
+      out.push({ bar: b, from: b === start.bar ? start.beat : 0, to: b === end.bar ? Math.min(end.beat, n - 1) : n - 1 })
+    }
+    return out
+  }
+
+  /** Number of selected beats (1 without a selection). */
+  get selectedCount() { return this.selectionRanges().reduce((s, r) => s + r.to - r.from + 1, 0) }
+
+  /** Shift+←/→: grow or shrink the selection by one beat (never adds beats or bars). */
+  extendSelection(dir: -1 | 1) {
+    const c = this.cursor
+    if (!this.selection) this.selection = { bar: c.bar, beat: c.beat }
+    const bars = staffOf(this.score, c.track).bars
+    let { bar, beat } = c
+    if (dir > 0) {
+      if (beat < bars[bar].voices[0].beats.length - 1) beat++
+      else if (bar < bars.length - 1) { bar++; beat = 0 }
+    } else if (beat > 0) beat--
+    else if (bar > 0) { bar--; beat = bars[bar].voices[0].beats.length - 1 }
+    this.cursor = this.clamp({ ...c, bar, beat })
+    this.emit(false)
+  }
+
+  /** Select from the cursor (or the current anchor) to this beat. */
+  selectTo(bar: number, beat: number) {
+    const c = this.cursor
+    if (!this.selection) this.selection = { bar: c.bar, beat: c.beat }
+    this.cursor = this.clamp({ ...c, bar, beat })
+    this.emit(false)
+  }
+
+  clearSelection() {
+    if (!this.selection) return
+    this.selection = null
+    this.emit(false)
+  }
+
+  /**
+   * Runs `fn` on every selected beat (or the cursor's beat). Empty bars inside the selection
+   * are split into one rest per beat first; a bar selected whole stays selected whole.
+   */
+  private eachSelected(s: Score, c: Cursor, fn: (beat: Beat) => void) {
+    const bars = staffOf(s, c.track).bars
+    this.lastTouched = new Map()
+    for (const r of this.selectionRanges()) {
+      const n = bars[r.bar].voices[0].beats.length
+      const whole = this.selection !== null && r.from === 0 && r.to === n - 1
+      const voice = editableVoice(s, { ...c, bar: r.bar })
+      const to = whole ? voice.beats.length - 1 : r.to
+      for (let i = r.from; i <= to; i++) fn(voice.beats[i])
+      this.lastTouched.set(r.bar, to)
+    }
+  }
+  /** Last beat `eachSelected` changed in each bar (after empty bars were split). */
+  private lastTouched = new Map<number, number>()
 
   /** Up = towards the higher string (drawn above). */
   moveString(delta: number) { this.moveTo({ string: this.cursor.string + delta }) }
 
   moveLeft() {
+    this.selection = null
     const c = this.cursor
     if (c.beat > 0) return this.moveTo({ beat: c.beat - 1 })
     if (c.bar > 0) {
@@ -174,6 +309,7 @@ export class TabEditor {
    * a new bar is added. Those additions are undoable edits.
    */
   moveRight() {
+    this.selection = null
     const c = this.cursor
     const beats = this.bar.voices[0].beats
     if (c.beat < beats.length - 1) return this.moveTo({ beat: c.beat + 1 })
@@ -209,6 +345,7 @@ export class TabEditor {
     if (!step) return
     to.push({ snap: JsonConverter.scoreToJsObject(this.score), cursor: { ...this.cursor }, label: step.label })
     this.score = JsonConverter.jsObjectToScore(step.snap, new alphaTab.Settings())
+    this.selection = null
     this.cursor = this.clamp(step.cursor)
     this.emit(true)
   }
@@ -224,8 +361,16 @@ export class TabEditor {
    */
   setFret(fret: number, opts: { amend?: boolean } = {}) {
     if (!Number.isInteger(fret) || fret < 0 || fret > MAX_FRET) return
+    const input = this.inputRhythm
     this.apply(`fret ${fret}`, (s, c) => {
-      const beat = editableVoice(s, c).beats[c.beat]
+      const voice = editableVoice(s, c)
+      const beat = voice.beats[c.beat]
+      // a rest among the bar's trailing rests takes the chosen length; the rests after it adapt
+      const trailing = beat.notes.length === 0 && voice.beats.slice(c.beat + 1).every((b) => b.notes.length === 0)
+      if (trailing) {
+        setRhythm(beat, input)
+        refillTrailingRests(voice, s.masterBars[c.bar], c.beat)
+      }
       for (const n of beat.notes.filter((x) => x.string === c.string)) beat.removeNote(n)
       beat.isEmpty = false
       const note = new Note()
@@ -233,6 +378,31 @@ export class TabEditor {
       note.fret = fret
       beat.addNote(note)
     }, opts.amend)
+    const b = this.beat
+    this.inputRhythm = { duration: b.duration, dots: b.dots, triplet: b.tupletNumerator === 3 && b.tupletDenominator === 2 }
+  }
+
+  /** The rest at the cursor takes the input length; the rests after it adapt. */
+  private applyInputToRest(label: string) {
+    const input = this.inputRhythm
+    this.apply(label, (s, c) => {
+      const voice = editableVoice(s, c)
+      setRhythm(voice.beats[c.beat], input)
+      refillTrailingRests(voice, s.masterBars[c.bar], c.beat)
+    })
+  }
+
+  /** The cursor is on a rest with only rests after it in the bar (typing there uses `inputRhythm`). */
+  get onTrailingRest(): boolean {
+    const beats = this.bar.voices[0].beats
+    return beats.slice(this.cursor.beat).every((b) => b.notes.length === 0)
+  }
+
+  /** The length to show at the cursor: the one the next typed note gets. */
+  get shownRhythm(): Rhythm {
+    if (this.onTrailingRest && !this.selection) return this.inputRhythm
+    const b = this.beat
+    return { duration: b.duration, dots: b.dots, triplet: b.tupletNumerator === 3 && b.tupletDenominator === 2 }
   }
 
   /** Removes the note on the cursor's string (the beat becomes a rest when nothing is left). */
@@ -246,38 +416,68 @@ export class TabEditor {
 
   /** Turns the beat into a rest (all its notes removed). */
   makeRest() {
-    this.apply('rest', (s, c) => {
-      const beat = staffOf(s, c.track).bars[c.bar].voices[0].beats[c.beat]
-      for (const n of [...beat.notes]) beat.removeNote(n)
+    this.apply('rest', (s, c) => this.eachSelected(s, c, (beat) => { for (const n of [...beat.notes]) beat.removeNote(n) }))
+  }
+
+  /** Length of the beat at the cursor, or of every selected beat. */
+  setDuration(d: alphaTab.model.Duration) {
+    if (!DURATIONS.includes(d)) return
+    // what the cursor's beat becomes is what the next typed notes get
+    this.inputRhythm = { duration: d, dots: this.beat.dots, triplet: this.beat.tupletNumerator === 3 && this.beat.tupletDenominator === 2 }
+    this.apply(`duration 1/${d}`, (s, c) => {
+      this.eachSelected(s, c, (beat) => { beat.duration = d })
+      this.refillAfterSelection(s, c)
     })
   }
 
-  setDuration(d: alphaTab.model.Duration) {
-    if (!DURATIONS.includes(d)) return
-    this.apply(`duration 1/${d}`, (s, c) => { editableVoice(s, c).beats[c.beat].duration = d })
+  /** The bar's trailing rests adapt after the last edited beat of each touched bar. */
+  private refillAfterSelection(s: Score, c: Cursor) {
+    const bars = staffOf(s, c.track).bars
+    for (const [bar, to] of this.lastTouched) {
+      const voice = bars[bar].voices[0]
+      refillTrailingRests(voice, s.masterBars[bar], Math.min(to, voice.beats.length - 1))
+    }
   }
 
   /** One step longer (+1) or shorter (−1) in the list whole … 64th. */
   stepDuration(delta: 1 | -1) {
-    const i = DURATIONS.indexOf(this.beat.duration)
+    // from the length shown (on the trailing rests: the next note's length, not the rest's)
+    const i = DURATIONS.indexOf(this.shownRhythm.duration)
     const j = i < 0 ? 2 : Math.max(0, Math.min(DURATIONS.length - 1, i - delta))
     this.setDuration(DURATIONS[j])
   }
 
+  /** Dot on/off (the cursor's beat decides; the selection follows it). */
   toggleDot() {
+    if (this.onTrailingRest && !this.selection) {
+      // on the rests at the end of a bar: change the length the next note gets
+      const r = this.shownRhythm
+      this.inputRhythm = { ...r, dots: r.dots ? 0 : 1 }
+      return this.applyInputToRest('dot')
+    }
+    const dots = this.beat.dots ? 0 : 1
+    this.inputRhythm = { duration: this.beat.duration, dots, triplet: this.beat.tupletNumerator === 3 && this.beat.tupletDenominator === 2 }
     this.apply('dot', (s, c) => {
-      const beat = editableVoice(s, c).beats[c.beat]
-      beat.dots = beat.dots ? 0 : 1
+      this.eachSelected(s, c, (beat) => { beat.dots = dots })
+      this.refillAfterSelection(s, c)
     })
   }
 
-  /** Triplet on/off (3 in the time of 2). */
+  /** Triplet on/off (3 in the time of 2); the cursor's beat decides, the selection follows. */
   toggleTriplet() {
+    if (this.onTrailingRest && !this.selection) {
+      const r = this.shownRhythm
+      this.inputRhythm = { ...r, triplet: !r.triplet }
+      return this.applyInputToRest('triplet')
+    }
+    const on = !(this.beat.tupletNumerator === 3 && this.beat.tupletDenominator === 2)
+    this.inputRhythm = { duration: this.beat.duration, dots: this.beat.dots, triplet: on }
     this.apply('triplet', (s, c) => {
-      const beat = editableVoice(s, c).beats[c.beat]
-      const on = beat.tupletNumerator === 3 && beat.tupletDenominator === 2
-      beat.tupletNumerator = on ? -1 : 3
-      beat.tupletDenominator = on ? -1 : 2
+      this.eachSelected(s, c, (beat) => {
+        beat.tupletNumerator = on ? 3 : -1
+        beat.tupletDenominator = on ? 2 : -1
+      })
+      this.refillAfterSelection(s, c)
     })
   }
 
@@ -296,16 +496,22 @@ export class TabEditor {
     })
   }
 
-  /** Removes the beat at the cursor; an emptied bar gets a whole-bar rest back. */
+  /** Removes the beat at the cursor, or every selected beat; an emptied bar gets rests back. */
   deleteBeat() {
-    this.apply('delete beat', (s, c) => {
-      const voice = editableVoice(s, c)
-      voice.beats.splice(c.beat, 1)
-      if (voice.beats.length === 0) {
-        const mb = s.masterBars[c.bar]
-        for (const b of restBeats(mb.timeSignatureNumerator, mb.timeSignatureDenominator)) { b.voice = voice; voice.beats.push(b) }
+    const ranges = this.selectionRanges()
+    this.apply(ranges.length > 1 || ranges[0].to > ranges[0].from ? 'delete beats' : 'delete beat', (s, c) => {
+      const bars = staffOf(s, c.track).bars
+      for (const r of ranges) {
+        const voice = bars[r.bar].voices[0]
+        voice.beats.splice(r.from, r.to - r.from + 1)
+        if (voice.beats.length === 0) {
+          const mb = s.masterBars[r.bar]
+          for (const b of restBeats(mb.timeSignatureNumerator, mb.timeSignatureDenominator)) { b.voice = voice; voice.beats.push(b) }
+        }
       }
-      return { beat: Math.min(c.beat, voice.beats.length - 1) }
+      this.selection = null
+      const first = ranges[0]
+      return { bar: first.bar, beat: Math.min(first.from, bars[first.bar].voices[0].beats.length - 1) }
     })
   }
 
@@ -345,7 +551,15 @@ export class TabEditor {
         duration: b.duration,
         dots: b.dots,
         tuplet: b.tupletNumerator > 0 && b.tupletDenominator > 0 ? [b.tupletNumerator, b.tupletDenominator] : null,
-        notes: b.notes.map((n) => ({ string: n.string, fret: n.fret })),
+        slap: b.slap,
+        pop: b.pop,
+        // notes with their techniques (a pasted riff keeps its palm mutes, slides, bends…)
+        notes: b.notes.map((n) => ({
+          string: n.string, fret: n.fret,
+          palmMute: n.isPalmMute, letRing: n.isLetRing, dead: n.isDead, accent: n.accentuated, vibrato: n.vibrato,
+          slideOut: n.slideOutType, hammer: n.isHammerPullOrigin, tie: n.isTieDestination,
+          bend: n.bendPoints?.length ? n.bendPoints.map((p) => ({ offset: p.offset, value: p.value })) : null,
+        })),
       })),
     }
     this.emit(false)
@@ -364,11 +578,25 @@ export class TabEditor {
         b.duration = cb.duration as alphaTab.model.Duration
         b.dots = cb.dots
         if (cb.tuplet) { b.tupletNumerator = cb.tuplet[0]; b.tupletDenominator = cb.tuplet[1] }
+        b.slap = cb.slap
+        b.pop = cb.pop
         b.voice = voice
         for (const cn of cb.notes.filter((n) => n.string <= strings)) {
           const n = new Note()
           n.string = cn.string
           n.fret = cn.fret
+          n.isPalmMute = cn.palmMute
+          n.isLetRing = cn.letRing
+          n.isDead = cn.dead
+          n.accentuated = cn.accent as alphaTab.model.AccentuationType
+          n.vibrato = cn.vibrato as alphaTab.model.VibratoType
+          n.slideOutType = cn.slideOut as alphaTab.model.SlideOutType
+          n.isHammerPullOrigin = cn.hammer
+          n.isTieDestination = cn.tie
+          if (cn.bend) {
+            for (const p of cn.bend) n.addBendPoint(new BendPoint(p.offset, p.value))
+            n.bendType = BendType.Bend
+          }
           b.addNote(n)
         }
         voice.beats.push(b)
@@ -429,6 +657,7 @@ export class TabEditor {
    */
   toggleTechnique(t: Technique) {
     if (this.techniqueBlocker(t)) return
+    if (this.selection) return this.toggleTechniqueOnSelection(t)
     const on = !this.hasTechnique(t)
     if (t === 'slap' || t === 'pop') {
       if (!this.beat.notes.length) return
@@ -473,12 +702,54 @@ export class TabEditor {
     })
   }
 
+  private anySelectedNote(): boolean {
+    const bars = staffOf(this.score, this.cursor.track).bars
+    return this.selectionRanges().some((r) => bars[r.bar].voices[0].beats.slice(r.from, r.to + 1).some((b) => b.notes.length > 0))
+  }
+
+  /**
+   * A technique on every note (slap/pop: every beat with notes) in the selection. On when the
+   * cursor's note does not have it yet (or the cursor is on a rest), off otherwise.
+   */
+  private toggleTechniqueOnSelection(t: Technique) {
+    const on = !this.hasTechnique(t)
+    this.apply(`${t} ${on ? 'on' : 'off'} (selection)`, (s, c) => this.eachSelected(s, c, (beat) => {
+      if (!beat.notes.length) return
+      if (t === 'slap' || t === 'pop') {
+        beat[t] = on
+        if (on) beat[t === 'slap' ? 'pop' : 'slap'] = false
+        return
+      }
+      for (const n of beat.notes) {
+        switch (t) {
+          case 'palmMute': n.isPalmMute = on; break
+          case 'letRing': n.isLetRing = on; break
+          case 'dead': n.isDead = on; break
+          case 'accent': n.accentuated = on ? AccentuationType.Normal : AccentuationType.None; break
+          case 'vibrato': n.vibrato = on ? VibratoType.Slight : VibratoType.None; break
+          case 'bend':
+            n.bendPoints = null
+            n.bendType = BendType.None
+            if (on) {
+              n.addBendPoint(new BendPoint(0, 0))
+              n.addBendPoint(new BendPoint(15, 4))
+              n.addBendPoint(new BendPoint(60, 4))
+              n.bendType = BendType.Bend
+            }
+            break
+        }
+      }
+    }))
+  }
+
   /**
    * Why a technique cannot be set at the cursor right now, or null when it can.
    * Hammer-on/pull-off and slide join this note to the next note on the same string, which
    * must exist (alphaTab drops them otherwise); a tie needs a note before it on that string.
    */
   techniqueBlocker(t: Technique): string | null {
+    if (this.selection && RANGE_TECHNIQUES.includes(t)) return this.anySelectedNote() ? null : 'no notes in the selection'
+    if (this.selection) return 'works on one note at a time (clear the selection first)'
     if (t === 'slap' || t === 'pop') return this.beat.notes.length ? null : 'needs a note on this beat'
     if (this.fret === null) return 'needs a note on this string'
     if (this.hasTechnique(t)) return null

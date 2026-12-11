@@ -15,7 +15,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="topbar">
-        <span className="brand">TabsVault</span>
+        <span className="brand"><img src="/favicon.svg" alt="" /><span>TabsVault</span></span>
         <span className="muted">your tabs, stored and ready to practice</span>
       </div>
       {!loaded ? <div className="empty">Opening vault…</div>

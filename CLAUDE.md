@@ -10,9 +10,10 @@ Windows + Android app (React + TypeScript + Vite, wrapped by Tauri v2) to store,
 - Verify for real: `npm test`, exercise the UI in the browser (Playwright MCP), and test on the Android emulator for platform work. Report measured results, not assumptions.
 - Write files that contain backslashes (alphaTex, Windows paths, regex) with Write/Edit, never with shell heredocs.
 - Do not commit or push unless asked. Never commit `builds/`, `.test-audio/`, keystores or secrets.
-- Keep docs current at the end of a session (skill `session-handoff`), including the player-facing `docs/USER_GUIDE.md`.
+- Keep docs current at the end of a session (skill `session-handoff`), including the player-facing `docs/USER_GUIDE.md` and `docs/WRITING_TABS.md`.
+- Brand: metal, dark steel, orange → blood-red fire, hard edges; the logo source is `src-tauri/app-icon.svg` (see agent `ui-ux-designer`).
 - Creator signature: README credits the creator; contact details live in `AUTHORS.md` only.
 
 ## Agents (`.claude/agents/`) and skills (`.claude/skills/`)
-Agents: `tab-editor-engineer`, `audio-transcription-engineer`, `photo-import-engineer`, `native-release-engineer`, `qa-verifier`, `docs-keeper`.
-Skills: `build-installers`, `android-emulator-test`, `browser-e2e`, `audio-accuracy-check`, `session-handoff`.
+Agents: `tab-editor-engineer`, `audio-transcription-engineer`, `photo-import-engineer`, `native-release-engineer`, `qa-verifier`, `docs-keeper`, `ui-ux-designer`.
+Skills: `build-installers`, `android-emulator-test`, `browser-e2e`, `audio-accuracy-check`, `session-handoff`, `ux-review`.

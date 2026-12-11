@@ -146,6 +146,8 @@ The app picks strings and frets the way a player would. It keeps the hand in one
 
 ## 5. Editing a tab
 
+> **Writing riffs with gallops, triplets, stops, tempo changes or several tracks?** The step-by-step guide is [Writing tabs: the complete guide](WRITING_TABS.md).
+
 Open a song and press **✎ Edit**. A green bar of editing tools appears above the tab, and a green box marks the **cursor**: one beat, on one string. Edits are saved automatically about a second after you stop (*saved* / *unsaved* at the end of the status line). Press **✓ Done** (or **Esc**) to finish.
 
 The status line tells you where you are: *Bar 2 · beat 3 · string C2 · fret 9 · quarter*.
@@ -158,12 +160,18 @@ The status line tells you where you are: *Bar 2 · beat 3 · string C2 · fret 9
 
 ### Notes and rests
 - **Type a fret number** to put a note on the cursor's string. Two digits typed quickly make one fret (**1** then **2** = 12). Typing on a string that already has a note replaces it; typing on another string of the same beat makes a chord.
-- **Fret pad** (**Pad** in the toolbar; on by default on phones and tablets): tap a fret number 0–24. The arrows move the cursor, and **⌫** clears the note. On a phone, the tools and the frets are each one row; swipe sideways to see more.
+- **Fret pad** (**Pad** in the toolbar; on by default on phones and tablets):
+  1. note lengths, dot, triplet, rest
+  2. **Select**, the arrows, and **⌫** to clear the note
+  3. frets 0–24
+
+  On a phone, the toolbar and the frets scroll sideways.
 - You **hear each note** as you enter it.
 - **Delete** (or **✕**) removes the note on the cursor's string. **R** (or **Rest**) turns the whole beat into a rest.
 
 ### Rhythm
-- **+** makes the note longer, **−** shorter (whole, half, quarter, 8th, 16th, 32nd, 64th), or tap the note-length buttons.
+- **Choose the length first, then type the fret.** The editor remembers the length you chose last. On the rests at the end of a bar, the status line shows *next: 8th*, and the next fret you type gets that length. The rests after it resize on their own, so the bar stays exactly full.
+- **+** makes the note longer, **−** shorter (whole, half, quarter, 8th, 16th, 32nd, 64th), or tap the note-length buttons. On a phone, the lengths are the first row of the fret pad.
 - **.** (or **•**) adds or removes a dot. **T** (or **3**) makes it a triplet.
 - Each bar must add up to its time signature. A bar that is **too long** gets a red box, and one that is **not full yet** gets a dashed yellow box. The status line says how many bars need fixing.
 
@@ -193,6 +201,11 @@ A hammer-on, pull-off or slide joins two notes, so type the second note first, t
 
 To work on another track, pick it in the track bar above the tab.
 
+### Selecting several beats
+- **Shift+→ / Shift+←** select beats (across bar lines). On a phone: **Select**, then tap the last beat.
+- With a selection, a length, dot, triplet, rest, delete, and palm mute / let ring / dead / accent / vibrato / bend / slap / pop apply to **every selected beat**. That's how you fix a riff's rhythm or palm-mute a whole gallop at once.
+- **Esc** or **✕** ends the selection.
+
 ### Beats and bars
 | Button | Key | What it does |
 |---|---|---|
@@ -200,7 +213,7 @@ To work on another track, pick it in the track bar above the tab.
 | **−Beat** | Ctrl+Delete | Removes the beat at the cursor |
 | **+Bar** | | Adds an empty bar after this one (in every track) |
 | **−Bar** | | Removes this bar (in every track) |
-| **Copy** / **Paste** | Ctrl+C / Ctrl+V | Copies this bar and pastes it over another |
+| **Copy** / **Paste** | Ctrl+C / Ctrl+V | Copies this bar (notes, rhythm and techniques) and pastes it over another |
 | **4/4** | | Changes the time signature from this bar on |
 | **Tempo…** | | Puts a tempo marking at this bar |
 

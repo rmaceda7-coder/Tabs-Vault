@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-10, session 2 (audio rounds 2–13, Step 3b tempo map, Step 3 checkpoint passed, library naming, user guide; Step 4 started).
+Last updated: 2026-12-11, end of session 2. Done: audio rounds 2–13 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (fluid rhythm entry, selection, metal logo and theme, `WRITING_TABS.md`). **Resume at §7, item 1.**
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -34,7 +34,8 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 3 | Audio → tab (record / upload) | ✅ **checkpoint passed** (2026-12-10): "great advance"; takes 1–13 note-exact |
 | 3b | Automatic tempo + tempo changes (tempo map) | ✅ done (take 7: 129 → 147 at bar 9) |
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ✅ **checkpoint passed** (2026-12-10): "editor does the work as expected" |
-| 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ✅ built; **awaiting checkpoint**: write a bass line on the phone with techniques and play it |
+| 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ✅ creator: "editor behaves correctly" |
+| 5b | UI/UX round: fluid rhythm entry, selection, metal logo/theme, writing guide | ✅ built 2026-12-11; **awaiting checkpoint** (installers 23:41) |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
@@ -291,6 +292,31 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
   - compact editor layout; tapping the D line put a chord note 3 under a 5; vibrato from the tools row
   - no errors in logcat
 - Not verified: the note sound when entering (no audio check possible on the emulator).
+- Creator's checkpoint: "editor behaves correctly". But it was hard to write fluid rhythms ("they are following same tempo and duration, and not able to modify another ones").
+
+### UI/UX round (2026-12-11): fluid rhythm entry, selection, metal brand, writing guide
+- **Rhythm entry, the root cause:**
+  - The length of a new note came from the rest already in its place, not from the length the user chose. An empty bar is quarter rests, so everything stayed quarters, and shortening a note left a bar "not full".
+  - On the phone, the length buttons were scrolled out of view in the tools row.
+- **Engine** (`engine.ts`):
+  - `inputRhythm`: the length picked last. A fret typed on the rests at the end of a bar takes it, and `refillTrailingRests` makes the bar exactly full again with beat-aligned rests (plain and triplet units).
+  - `shownRhythm` / `onTrailingRest`: the UI shows "next: 8th" there; +/− step from the shown length.
+  - Length, dot and triplet changes adapt the trailing rests too. A note in the middle keeps its length, and the bar is flagged instead.
+  - **Selection** (`selection`, `extendSelection`, `selectTo`, `selectionRanges`): length, dot, triplet, rest, delete and the range techniques (palm mute, let ring, dead, accent, vibrato, bend, slap, pop) apply to every selected beat. Hammer, slide and tie stay one note at a time.
+  - Copy/paste of a bar now keeps techniques.
+- **UI:**
+  - Shift+←/→ to select, **Select** toggle (tap the first and last beats), orange selection boxes, "N beats selected ✕", Esc clears.
+  - The fret pad got a rhythm row (lengths, dot, triplet, rest); on the phone it's always visible.
+  - Renders are serialised (one at a time, the latest pending): fast edits made alphaTab's worker return a layout for an older score ("reading 'id'" errors).
+- **Brand** (new agent `ui-ux-designer`, skill `ux-review`):
+  - new logo `src-tauri/app-icon.svg`: a spiked steel shield, four bass strings, a fire bolt, no text
+  - icons regenerated (`npx tauri icon`) for Windows and Android (adaptive icon background #0B0C10); `public/favicon.svg`
+  - theme: darker steel, 3–4 px corners, fire-gradient primary buttons, a blood-red → orange line under the top bar, an uppercase italic fire-gradient "TABSVAULT" beside the shield mark
+- **Docs:** new `docs/WRITING_TABS.md` (how the editor thinks, the length → fret → next workflow, a rhythm cookbook with gallops, triplets, stops and ties, selection, metal techniques, chords, structure/tempo/time signature, tracks, phone, cheat sheet, not-yet list); USER_GUIDE section 5 updated.
+- Tests: 36 editor tests, 130 in total.
+- Verified in the browser:
+  - a gallop typed with "− 0 → − 0 → 0 → + 0 …" fills 4/4 exactly (♪𝅘𝅥𝅯𝅘𝅥𝅯 ×4); selecting all 12 notes and pressing p palm-muted them; no console errors
+  - phone width 412: rhythm row, Select + arrows row, frets row, with the tab in view
 
 ## 3. What was implemented (by area)
 
@@ -365,15 +391,29 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-1. **Step 5: editor input and techniques** (agent `tab-editor-engineer`). This is the next roadmap step.
-   - Phone: an on-screen fret pad and duration buttons (replacing the **Fret…** prompt), and tapping any string line (also where there is no note yet).
-   - Hear each note as it is entered.
-   - Techniques: hammer-on/pull-off, slide, bend, vibrato, palm mute, dead note, let ring, tie, accent, slap/pop.
-   - Track settings: name, tuning, strings, capo; add or remove tracks.
-   - Carry-overs from Step 4: add a transcription as a track to an existing song; per-bar re-render if long songs get slow on the phone.
-2. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`). Add custom tunings to `.tabsvault` backups.
-3. **Step 6: photo → tab** (agent `photo-import-engineer`): ASCII-tab parser first (free, local; the creator's `basstabs*.txt` files are ready-made test cases), then Claude vision with a strict JSON schema and a review screen.
-4. **Step 9 groundwork:** release signing (Android keystore, Windows code signing), a smaller APK (release build), versioning.
+**Where we stopped (2026-12-11 night):** everything is committed and pushed. The installers in `builds/` (23:41) match the last commit. The creator has not tested the UI/UX round yet.
+
+1. **Checkpoint of the UI/UX round** (start here tomorrow). Ask the creator to install the 23:41 build and, following `docs/WRITING_TABS.md`, write a palm-muted gallop riff with a triplet fill and a tempo change, on the desktop and on the phone. Collect feedback on:
+   - rhythm entry ("length → fret → →", the "next: 8th" hint, trailing rests filling the bar)
+   - selection (Shift+arrows, **Select** on the phone)
+   - the phone pad rows
+   - the new logo and theme
+   - whether entered notes are heard (never verified: the emulator has no audio check)
+
+   Fix what comes back (agents `tab-editor-engineer`, `ui-ux-designer`), then record it in §2 and in ROADMAP.
+2. **Small editor follow-ups** if the creator wants them:
+   - repeat signs/endings, harmonics, two voices, more bend shapes (listed as "not possible yet" in `WRITING_TABS.md` §12)
+   - per-bar re-render if long songs get slow on the phone
+   - tapping the tab in edit mode also moves the player position (harmless, but maybe surprising)
+3. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`; takes 1–13 are the baseline, all note-exact). Add custom tunings to `.tabsvault` backups.
+4. **Step 6: photo → tab** (agent `photo-import-engineer`): ASCII-tab parser first (free, local; the creator's `basstabs*.txt` files are ready-made test cases), then Claude vision with a strict JSON schema and a review screen.
+5. **Step 9 groundwork:** release signing (Android keystore, Windows code signing), a smaller APK (release build), versioning.
+
+Session routine that worked well:
+- verify every change in the browser (Playwright) **and** on the Android emulator (creator's standing request)
+- close the emulator afterwards (memory)
+- rebuild the installers into `builds/`
+- commit only when asked
 
 ---
 
@@ -385,6 +425,7 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 | `photo-import-engineer` | Step 6: ASCII tab parser + Claude vision import |
 | `native-release-engineer` | Tauri builds, Android/Windows packaging, signing, permissions |
 | `qa-verifier` | Independent verification: unit tests, browser e2e, emulator, accuracy scoring |
+| `ui-ux-designer` | Brand (metal logo, icons, theme), desktop/phone layouts, discoverability, wording (skill `ux-review`) |
 | `docs-keeper` | Keep HANDOFF / ROADMAP / README / ARCHITECTURE current at session end |
 
 | Skill | Use for |

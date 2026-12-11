@@ -1,6 +1,6 @@
 # TabsVault
 
-Store, write, play back and practice your own guitar and bass tabs. The practice view works like Guitar Pro's viewer: auto-scrolling cursor, loop sections, speed control, metronome and per-track solo/mute.
+Store, write, play back and practice your own guitar and bass tabs, built for metal riffs. The practice view works like Guitar Pro's viewer: auto-scrolling cursor, loop sections, speed control, metronome and per-track solo/mute.
 
 Runs on **Windows desktop** and **Android** (via Tauri v2), from one React + TypeScript codebase. Rendering and playback are powered by [alphaTab](https://alphatab.net).
 
@@ -11,6 +11,7 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 | Document | What's in it |
 |---|---|
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | **For players:** install, library, practice, Audio → tab, backups, troubleshooting |
+| [docs/WRITING_TABS.md](docs/WRITING_TABS.md) | **For players:** writing riffs step by step: gallops, triplets, stops, techniques, tempo and time changes, several tracks |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | **Start here (developers).** Current status, decisions, gotchas, what's waiting for testing, next steps |
 | [ROADMAP.md](ROADMAP.md) | Step-by-step plan (ordered by technical impact) with per-step status and feedback |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, data formats, storage, player and the audio → tab pipeline |

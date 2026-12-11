@@ -74,6 +74,10 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
   const trackRef = useRef(onTrack)
   trackRef.current = onTrack
   const [pad, setPad] = useState(COARSE)
+  /** Select mode (phones): taps on the tab extend the selection instead of moving the cursor. */
+  const [selectMode, setSelectMode] = useState(false)
+  const selectModeRef = useRef(selectMode)
+  selectModeRef.current = selectMode
   const [trackDialog, setTrackDialog] = useState(false)
   const [hint, setHint] = useState<string | null>(null)
   const hintTimer = useRef<number | undefined>(undefined)
@@ -123,6 +127,16 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
       const mb = lookup.findMasterBarByIndex(bad.bar)
       if (mb) nodes.push(<div key={'bad' + bad.bar} className={'edit-badbar ' + bad.status} style={pos(mb.visualBounds)} title={bad.status === 'over' ? 'Too long for the time signature' : 'Not full yet'} />)
     }
+    // selected beats
+    if (editor.hasSelection) {
+      const bars = editor.score.tracks[c.track].staves[0].bars
+      for (const r of editor.selectionRanges()) {
+        for (let i = r.from; i <= r.to; i++) {
+          const sb = lookup.findBeat(bars[r.bar].voices[0].beats[i])
+          if (sb) nodes.push(<div key={`sel${r.bar}:${i}`} className="edit-sel" style={pos({ x: sb.visualBounds.x - 3, y: sb.barBounds.visualBounds.y, w: Math.max(14, sb.visualBounds.w + 6), h: sb.barBounds.visualBounds.h })} />)
+        }
+      }
+    }
     const bb = lookup.findBeat(editor.beat)
     if (bb) {
       const col: Box = { x: bb.visualBounds.x - 3, y: bb.barBounds.visualBounds.y, w: Math.max(14, bb.visualBounds.w + 6), h: bb.barBounds.visualBounds.h }
@@ -136,10 +150,30 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
     overlayRef.current(<div className="edit-overlay">{nodes}</div>)
   }, [api, editor])
 
+  /**
+   * One render at a time. alphaTab lays out in a worker; when edits arrived faster than it
+   * rendered, an older layout came back after the score had changed and referred to beats
+   * that no longer existed ("reading 'id'"). Edits during a render only mark it pending; the
+   * latest score is rendered as soon as the current render finishes.
+   */
+  const rendering = useRef(false)
+  const renderPending = useRef(false)
+  const renderStarted = useRef(0)
+  const requestRender = useCallback(() => {
+    // a render that never reported back (an alphaTab error) must not block editing
+    if (rendering.current && Date.now() - renderStarted.current < 4000) { renderPending.current = true; return }
+    rendering.current = true
+    renderPending.current = false
+    renderStarted.current = Date.now()
+    api.renderScore(editor.score, [editor.cursor.track])
+  }, [api, editor])
+
   useEffect(() => {
     const offs = [
       // postRenderFinished: the whole sheet is laid out, so the bounds lookup is complete
       api.postRenderFinished.on(() => {
+        rendering.current = false
+        if (renderPending.current) return requestRender()
         drawOverlay()
         if (audition.current) {
           audition.current = false
@@ -161,9 +195,11 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
             if (y !== null && Math.abs(y - p.y) < best) { best = Math.abs(y - p.y); string = s }
           }
         }
+        if (selectModeRef.current && bar.staff.track.index === editor.cursor.track) return editor.selectTo(bar.index, beat.index)
         editor.moveTo({ track: bar.staff.track.index, bar: bar.index, beat: beat.index, ...(string ? { string } : {}) })
       }),
       api.noteMouseDown.on((note) => {
+        if (selectModeRef.current) return
         const bar = note.beat.voice.bar
         editor.moveTo({ track: bar.staff.track.index, bar: bar.index, beat: note.beat.index, string: note.string })
       }),
@@ -174,7 +210,7 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
       if (editor.cursor.track !== lastTrack) { lastTrack = editor.cursor.track; trackRef.current?.(lastTrack) }
       if (renderedVersion.current !== editor.version) {
         renderedVersion.current = editor.version
-        api.renderScore(editor.score, [editor.cursor.track])
+        requestRender()
         setSaveState('pending')
         window.clearTimeout(saveTimer.current)
         saveTimer.current = window.setTimeout(() => void flush(), AUTOSAVE_MS)
@@ -182,9 +218,9 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
     })
     // show the editor's own copy (empty bars split as needed, cursor drawn after render)
     renderedVersion.current = editor.version
-    api.renderScore(editor.score, [editor.cursor.track])
+    requestRender()
     return () => { offs.forEach((o) => o()); off() }
-  }, [api, editor, drawOverlay, flush])
+  }, [api, editor, drawOverlay, flush, requestRender])
 
   // remember where the tab was tapped (alphaTab's beat event has no position)
   useEffect(() => {
@@ -199,7 +235,7 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
   }, [])
 
   // the track picked in the song view
-  useEffect(() => { if (track !== editor.cursor.track) { editor.moveTo({ track }); api.renderScore(editor.score, [track]) } }, [api, editor, track])
+  useEffect(() => { if (track !== editor.cursor.track) { editor.moveTo({ track }); requestRender() } }, [api, editor, track, requestRender])
 
   // save on leaving
   useEffect(() => () => { void flush(); overlayRef.current(null) }, [flush])
@@ -225,7 +261,9 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
           enterFret(n)
           digit.current = { at: Date.now(), key: cell, value: n }
         }
-      } else if (k === 'ArrowRight') ctrl ? editor.moveBar(1) : editor.moveRight()
+      } else if (k === 'ArrowRight' && e.shiftKey) editor.extendSelection(1)
+      else if (k === 'ArrowLeft' && e.shiftKey) editor.extendSelection(-1)
+      else if (k === 'ArrowRight') ctrl ? editor.moveBar(1) : editor.moveRight()
       else if (k === 'ArrowLeft') ctrl ? editor.moveBar(-1) : editor.moveLeft()
       else if (k === 'ArrowUp') editor.moveString(1)
       else if (k === 'ArrowDown') editor.moveString(-1)
@@ -241,6 +279,7 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
       else if (ctrl && k.toLowerCase() === 'y') editor.redo()
       else if (ctrl && k.toLowerCase() === 'c') editor.copyBar()
       else if (ctrl && k.toLowerCase() === 'v') editor.pasteBar()
+      else if (k === 'Escape' && editor.hasSelection) editor.clearSelection()
       else if (k === 'Escape') { void flush(); exitRef.current() }
       else handled = false
       if (handled) { e.preventDefault(); e.stopPropagation() }
@@ -252,6 +291,8 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
   // ---------- toolbar ----------
   const c = editor.cursor
   const beat = editor.beat
+  // on the rests at the end of a bar, show the length the next typed note gets
+  const rhythm = editor.shownRhythm
   const status = editor.barStatus()
   const bad = invalidBars(editor.score, c.track)
   const tuning = editor.score.tracks[c.track].staves[0].tuning
@@ -288,10 +329,10 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
       </div>
       <div className="group" aria-label="Note length">
         {DURATIONS.slice(0, 6).map((d) => (
-          <button key={d} className={beat.duration === d ? 'on' : ''} onClick={() => editor.setDuration(d)} title={`${DURATION_NAMES[d]} note (+ / −)`}>{DURATION_SYMBOLS[d]}</button>
+          <button key={d} className={rhythm.duration === d ? 'on' : ''} onClick={() => editor.setDuration(d)} title={`${DURATION_NAMES[d]} note (+ / −)`}>{DURATION_SYMBOLS[d]}</button>
         ))}
-        <button className={beat.dots ? 'on' : ''} onClick={() => editor.toggleDot()} title="Dotted (.)">•</button>
-        <button className={beat.tupletNumerator === 3 ? 'on' : ''} onClick={() => editor.toggleTriplet()} title="Triplet (T)">3</button>
+        <button className={rhythm.dots ? 'on' : ''} onClick={() => editor.toggleDot()} title="Dotted (.)">•</button>
+        <button className={rhythm.triplet ? 'on' : ''} onClick={() => editor.toggleTriplet()} title="Triplet (t)">3</button>
       </div>
       <div className="group">
         <button onClick={() => editor.insertBeat(false)} title="Insert a beat here (Insert)">+Beat</button>
@@ -308,22 +349,33 @@ export function EditorSession({ api, gp, track, save, setOverlay, onExit, onTrac
       </div>
       <div className="group">
         <button className={pad ? 'on' : ''} onClick={() => setPad(!pad)} title="On-screen fret pad">Pad</button>
+        <button className={selectMode ? 'on' : ''} onClick={() => { if (selectMode) editor.clearSelection(); setSelectMode(!selectMode) }} title="Select several beats: click the first, then the last (or Shift+← →)">Select</button>
         <button onClick={() => setTrackDialog(true)} title="Track name, tuning, capo; add or delete tracks">Track…</button>
         <button onClick={askTimeSignature} title="Time signature">{mb.timeSignatureNumerator}/{mb.timeSignatureDenominator}</button>
         <button onClick={askTempo} title="Tempo marking at this bar">Tempo…</button>
       </div>
       </div>
       <div className="edit-status" aria-live="polite">
-        <span>Bar {c.bar + 1} · beat {c.beat + 1} · string {stringName} · {editor.fret === null ? (beat.notes.length ? '—' : 'rest') : `fret ${editor.fret}`} · {DURATION_NAMES[beat.duration] ?? beat.duration}{beat.dots ? ' dotted' : ''}{beat.tupletNumerator === 3 ? ' triplet' : ''}</span>
+        <span>Bar {c.bar + 1} · beat {c.beat + 1} · string {stringName} · {editor.fret === null ? (beat.notes.length ? '—' : 'rest') : `fret ${editor.fret}`} · {editor.onTrailingRest && !editor.hasSelection ? 'next: ' : ''}{DURATION_NAMES[rhythm.duration] ?? rhythm.duration}{rhythm.dots ? ' dotted' : ''}{rhythm.triplet ? ' triplet' : ''}</span>
         {status !== 'ok' && <span className={status === 'over' ? 'bad' : 'warn'}>&nbsp;· bar {status === 'over' ? 'too long' : 'not full'}</span>}
         {bad.length > 0 && <span className="warn">&nbsp;· {bad.length} bar{bad.length > 1 ? 's' : ''} to fix</span>}
+        {editor.hasSelection && <span className="sel">&nbsp;· {editor.selectedCount} beats selected <button className="mini" onClick={() => editor.clearSelection()} title="Clear the selection (Esc)">✕</button></span>}
         {hint && <span className="warn">&nbsp;· {hint}</span>}
         <span>&nbsp;· {saveState === 'saved' ? 'saved' : saveState === 'saving' ? 'saving…' : 'unsaved'}</span>
       </div>
-      <div className="edit-help">Type frets · ←→ beats · ↑↓ strings · +/− length · . dot · t triplet · r rest · Del clear · h s b v p x l a, Shift+T/S/P techniques · Ctrl+Z/Y undo/redo · Ctrl+C/V bar · Esc done</div>
+      <div className="edit-help">Type frets · ←→ beats · ↑↓ strings · Shift+←→ select beats · +/− length · . dot · t triplet · r rest · Del clear · h s b v p x l a, Shift+T/S/P techniques · Ctrl+Z/Y undo/redo · Ctrl+C/V bar · Esc done</div>
       {pad && (
         <div className="fret-pad" aria-label="Fret pad">
+          <div className="pad-rhythm" aria-label="Note length">
+            {DURATIONS.slice(0, 6).map((d) => (
+              <button key={d} className={rhythm.duration === d ? 'on' : ''} onClick={() => editor.setDuration(d)} title={`${DURATION_NAMES[d]} note`}>{DURATION_SYMBOLS[d]}</button>
+            ))}
+            <button className={rhythm.dots ? 'on' : ''} onClick={() => editor.toggleDot()} title="Dotted">•</button>
+            <button className={rhythm.triplet ? 'on' : ''} onClick={() => editor.toggleTriplet()} title="Triplet">3</button>
+            <button onClick={() => editor.makeRest()} title="Rest">𝄽</button>
+          </div>
           <div className="pad-nav">
+            <button className={selectMode ? 'on' : ''} onClick={() => { if (selectMode) editor.clearSelection(); setSelectMode(!selectMode) }} title="Select several beats: tap the first, then the last">Select</button>
             <button onClick={() => editor.moveLeft()} title="Previous beat">←</button>
             <button onClick={() => editor.moveString(1)} title="Higher string">↑</button>
             <button onClick={() => editor.moveString(-1)} title="Lower string">↓</button>

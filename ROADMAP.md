@@ -134,6 +134,17 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - fixed a Guitar Pro id clash that could mix notes between tracks after editing
 - Not built: a fretboard view (the fret pad covers note entry), per-bar re-render.
 
+## ✅ UI/UX round (2026-12-11): fluid rhythm entry, selection, metal brand
+- **Why:** the creator found it hard to write fluid rhythms: every note kept the same length, and other notes couldn't be changed together.
+- Built:
+  - the next note takes the length you chose, and the end of the bar fills itself
+  - multi-beat selection (length, dot, triplet, rest, delete, techniques)
+  - a rhythm row on the phone pad
+  - copy/paste keeps techniques
+  - new aggressive metal logo and app icons, metal theme
+  - `docs/WRITING_TABS.md`, a complete guide to writing riffs
+- **Checkpoint:** write a palm-muted gallop riff with a triplet fill and a tempo change, on the desktop and on the phone, using the guide.
+
 ## ⬜ Step 6: Photo → tab and ASCII import
 - Paste text tab (`e|--3--5--`), which is parsed locally and free, with a default rhythm you then adjust.
 - Photo (camera on Android, image file on PC), read by Claude vision into a structured JSON of tracks, bars, notes and chord diagrams, then into a Score.

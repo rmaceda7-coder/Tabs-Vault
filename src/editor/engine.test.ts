@@ -87,11 +87,15 @@ describe('TabEditor', () => {
     const e = new TabEditor(bassSong(1))
     expect(e.barStatus()).toBe('ok') // new songs are full bars of rests
     e.setDuration(D.Half)
-    expect(e.barStatus()).toBe('over') // 4 quarters became half + 3 quarters
-    e.moveTo({ beat: 1 })
-    e.deleteBeat()
-    expect(e.barStatus()).toBe('ok')
-    e.deleteBeat()
+    expect(e.barStatus()).toBe('ok') // the rests after it adapt: half + half rest
+    expect(bar(e.score, 0)).toBe('r/2 r/2')
+    e.setFret(5)
+    e.moveRight()
+    e.setFret(7)
+    e.moveLeft()
+    e.setDuration(D.Whole) // a note follows: nothing adapts, the bar is too long
+    expect(e.barStatus()).toBe('over')
+    e.setDuration(D.Quarter)
     expect(e.barStatus()).toBe('under')
     expect(invalidBars(e.score, 0)).toEqual([{ bar: 0, status: 'under' }])
   })
@@ -101,10 +105,10 @@ describe('TabEditor', () => {
     e.setFret(1)
     e.insertBeat(true)
     expect(e.cursor.beat).toBe(1)
-    expect(bar(e.score, 0)).toBe('1@4/4 r/4 r/4 r/4 r/4')
+    expect(bar(e.score, 0)).toBe('1@4/4 r/4 r/4 r/2') // trailing rests merged, aligned
     e.insertBeat(false)
     expect(e.cursor.beat).toBe(1)
-    for (let i = 0; i < 6; i++) e.deleteBeat()
+    for (let i = 0; i < 5; i++) e.deleteBeat()
     expect(bar(e.score, 0)).toBe('r/4 r/4 r/4 r/4')
   })
 
@@ -118,9 +122,9 @@ describe('TabEditor', () => {
     e.insertBar(false)
     expect(e.score.masterBars.length).toBe(3)
     expect(e.score.tracks.every((t) => t.staves[0].bars.length === 3)).toBe(true)
-    expect(bar(e.score, 1)).toBe('3@6/4 r/4 r/4 r/4')
+    expect(bar(e.score, 1)).toBe('3@6/4 r/4 r/2')
     e.deleteBar()
-    expect(bar(e.score, 0)).toBe('3@6/4 r/4 r/4 r/4')
+    expect(bar(e.score, 0)).toBe('3@6/4 r/4 r/2')
     const back = reopen(e.score)
     expect(back.masterBars.length).toBe(2)
     expect(back.tracks[1].staves[0].bars.length).toBe(2)
@@ -167,7 +171,7 @@ describe('TabEditor', () => {
     e.setFret(4)
     const done = bar(e.score, 0)
     e.undo()
-    expect(bar(e.score, 0)).toBe('2@4/4 r/4 r/4 r/4')
+    expect(bar(e.score, 0)).toBe('2@4/4 r/4 r/2')
     expect(e.cursor.beat).toBe(1)
     e.undo()
     expect(bar(e.score, 0)).toBe('r/1') // the empty bar as it was stored
@@ -259,9 +263,8 @@ describe('TabEditor: techniques and tracks (Step 5)', () => {
   it('a tie takes the previous note on that string, across a bar line', () => {
     const e = new TabEditor(bassSong(2))
     e.moveTo({ string: 1 })
-    e.setFret(1) // splits the empty bar into 4 quarters
-    e.moveTo({ beat: 3 })
-    e.setFret(7) // last beat of bar 1
+    e.setDuration(alphaTab.model.Duration.Whole)
+    e.setFret(7) // bar 1: one whole note
     e.moveBar(1)
     e.setFret(0)
     e.toggleTechnique('tie')
@@ -313,6 +316,157 @@ describe('TabEditor: techniques and tracks (Step 5)', () => {
     const back = reopen(song.score)
     expect(back.tracks[1].staves[0].bars[0].voices[0].beats[0].notes[0].fret).toBe(9)
     expect(take.score.tracks.length).toBe(1) // the transcription itself is untouched
+  })
+})
+
+describe('TabEditor: typing rhythm (chosen length, trailing rests adapt)', () => {
+  it('types a gallop as "length, fret, →": the bar stays exactly full', () => {
+    const e = new TabEditor(bassSong(1))
+    e.moveTo({ string: 1 })
+    for (let g = 0; g < 4; g++) {
+      e.setDuration(D.Eighth); e.setFret(0); e.moveRight()
+      e.setDuration(D.Sixteenth); e.setFret(0); e.moveRight()
+      e.setFret(0) // keeps the 16th
+      if (g < 3) e.moveRight()
+    }
+    expect(bar(e.score, 0)).toBe(Array(4).fill('0@1/8 0@1/16 0@1/16').join(' '))
+    expect(e.barStatus()).toBe('ok')
+  })
+
+  it('a note typed on the rests at the end of a bar takes the length picked last', () => {
+    const e = new TabEditor(bassSong(1))
+    e.setDuration(D.Eighth)
+    e.setFret(5)
+    expect(bar(e.score, 0)).toBe('5@4/8 r/8 r/4 r/2') // rests aligned to the beat
+    e.moveRight()
+    e.setFret(7) // an 8th, like the one before
+    expect(bar(e.score, 0)).toBe('5@4/8 7@4/8 r/4 r/2')
+  })
+
+  it('a dotted 8th + 16th, and triplets, fill the bar the same way', () => {
+    const e = new TabEditor(bassSong(1))
+    e.setDuration(D.Eighth)
+    e.toggleDot()
+    e.setFret(3)
+    expect(bar(e.score, 0)).toBe('3@4/8. r/16 r/4 r/2')
+    e.moveRight()
+    e.setDuration(D.Sixteenth)
+    e.setFret(3)
+    expect(bar(e.score, 0)).toBe('3@4/8. 3@4/16 r/4 r/2')
+    e.moveRight()
+    e.setDuration(D.Eighth)
+    e.toggleTriplet()
+    e.setFret(5)
+    e.moveRight(); e.setFret(5)
+    e.moveRight(); e.setFret(5)
+    expect(bar(e.score, 0)).toBe('3@4/8. 3@4/16 5@4/8t 5@4/8t 5@4/8t r/2')
+    expect(e.barStatus()).toBe('ok')
+  })
+
+  it('+/− step from the shown length on an empty bar (not from its whole-bar rest)', () => {
+    const e = new TabEditor(bassSong(1))
+    e.stepDuration(-1) // quarter (shown) -> 8th
+    e.setFret(0)
+    expect(bar(e.score, 0)).toBe('0@4/8 r/8 r/4 r/2')
+  })
+
+  it('a note in the middle keeps its own length (only trailing rests adapt)', () => {
+    const e = new TabEditor(bassSong(1))
+    e.setFret(1); e.moveRight(); e.setFret(2); e.moveRight(); e.setFret(3); e.moveRight(); e.setFret(4)
+    e.moveTo({ beat: 1 })
+    e.setDuration(D.Eighth) // a note follows: the bar becomes short, nothing moves
+    expect(bar(e.score, 0)).toBe('1@4/4 2@4/8 3@4/4 4@4/4')
+    expect(e.barStatus()).toBe('under')
+  })
+})
+
+describe('TabEditor: selection', () => {
+  /** A bar of 4 quarter notes on the G string: 5 5 5 5 */
+  function riffBar() {
+    const e = new TabEditor(bassSong(2))
+    e.moveTo({ string: 2 })
+    for (let i = 0; i < 4; i++) { e.setFret(5); if (i < 3) e.moveRight() }
+    e.moveTo({ beat: 0 })
+    return e
+  }
+
+  it('Shift+arrows select beats, across a bar line; a plain move ends the selection', () => {
+    const e = riffBar()
+    e.extendSelection(1)
+    e.extendSelection(1)
+    expect(e.selectionRanges()).toEqual([{ bar: 0, from: 0, to: 2 }])
+    e.moveTo({ beat: 3 })
+    e.extendSelection(1) // into bar 2 (an empty bar: one rest)
+    expect(e.selectionRanges()).toEqual([{ bar: 0, from: 3, to: 3 }, { bar: 1, from: 0, to: 0 }])
+    e.moveRight()
+    expect(e.hasSelection).toBe(false)
+  })
+
+  it('a note length applies to every selected beat (a gallop: 8th + two 16ths)', () => {
+    const e = riffBar()
+    e.extendSelection(1)
+    e.extendSelection(1)
+    e.setDuration(alphaTab.model.Duration.Sixteenth)
+    expect(bar(e.score, 0)).toBe('5@2/16 5@2/16 5@2/16 5@2/4')
+    e.moveTo({ beat: 0 })
+    e.setDuration(alphaTab.model.Duration.Eighth)
+    expect(bar(e.score, 0)).toBe('5@2/8 5@2/16 5@2/16 5@2/4')
+  })
+
+  it('copy/paste of a bar keeps its techniques (palm-muted gallop)', () => {
+    const e = riffBar()
+    e.selectTo(0, 3)
+    e.toggleTechnique('palmMute')
+    e.clearSelection()
+    e.moveTo({ beat: 0 })
+    e.toggleTechnique('accent')
+    e.copyBar()
+    e.moveBar(1)
+    e.pasteBar()
+    const back = reopen(e.score)
+    const beats = back.tracks[0].staves[0].bars[1].voices[0].beats
+    expect(beats.every((b) => b.notes[0].isPalmMute)).toBe(true)
+    expect(beats[0].notes[0].accentuated).toBe(alphaTab.model.AccentuationType.Normal)
+  })
+
+  it('dot and triplet follow the cursor beat over the selection', () => {
+    const e = riffBar()
+    e.selectTo(0, 2)
+    e.setDuration(alphaTab.model.Duration.Eighth)
+    e.toggleTriplet()
+    expect(bar(e.score, 0)).toBe('5@2/8t 5@2/8t 5@2/8t 5@2/4')
+    e.toggleTriplet()
+    expect(bar(e.score, 0)).toBe('5@2/8 5@2/8 5@2/8 5@2/4')
+  })
+
+  it('palm mute on a whole selection; one-note techniques are refused there', () => {
+    const e = riffBar()
+    e.selectTo(0, 3)
+    expect(e.techniqueBlocker('hammer')).toBe('works on one note at a time (clear the selection first)')
+    e.toggleTechnique('palmMute')
+    const back = reopen(e.score)
+    expect(back.tracks[0].staves[0].bars[0].voices[0].beats.every((b) => b.notes[0].isPalmMute)).toBe(true)
+  })
+
+  it('rest and delete over a selection; undo restores and ends the selection', () => {
+    const e = riffBar()
+    e.selectTo(0, 1)
+    e.makeRest()
+    expect(bar(e.score, 0)).toBe('r/4 r/4 5@2/4 5@2/4')
+    e.undo()
+    expect(e.hasSelection).toBe(false)
+    e.moveTo({ beat: 1 })
+    e.selectTo(0, 2)
+    e.deleteBeat()
+    expect(bar(e.score, 0)).toBe('5@2/4 5@2/4')
+    expect(e.hasSelection).toBe(false)
+  })
+
+  it('selecting a whole empty bar covers all of it once it is split into beats', () => {
+    const e = new TabEditor(bassSong(1))
+    e.selectTo(0, 0) // the bar is one whole rest
+    e.setDuration(alphaTab.model.Duration.Eighth)
+    expect(bar(e.score, 0)).toBe('r/8 r/8 r/8 r/8 r/2') // four 8ths, then the bar is filled up
   })
 })
 

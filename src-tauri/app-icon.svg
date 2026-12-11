@@ -1,20 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" rx="200" fill="#1d2027"/>
-  <g stroke="#8b92a3" stroke-width="14">
-    <line x1="170" y1="330" x2="854" y2="330"/>
-    <line x1="170" y1="420" x2="854" y2="420"/>
-    <line x1="170" y1="510" x2="854" y2="510"/>
-    <line x1="170" y1="600" x2="854" y2="600"/>
-    <line x1="170" y1="690" x2="854" y2="690"/>
+  <!-- TabsVault: a steel shield (the vault) with bass tab lines, split by a fire bolt. No text: the icon rasteriser has no fonts. -->
+  <defs>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b414e"/>
+      <stop offset="0.55" stop-color="#1c1f26"/>
+      <stop offset="1" stop-color="#0b0c10"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c9ced8"/>
+      <stop offset="0.5" stop-color="#6b7180"/>
+      <stop offset="1" stop-color="#2a2e37"/>
+    </linearGradient>
+    <linearGradient id="fire" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd23f"/>
+      <stop offset="0.35" stop-color="#f0a030"/>
+      <stop offset="0.7" stop-color="#ff4b1f"/>
+      <stop offset="1" stop-color="#b3121b"/>
+    </linearGradient>
+    <clipPath id="shieldClip">
+      <path d="M512 118 L846 222 L846 560 L512 914 L178 560 L178 222 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- background: near-black, hard corners -->
+  <rect width="1024" height="1024" rx="84" fill="#0b0c10"/>
+
+  <!-- shield with a bevelled steel edge and corner spikes -->
+  <path d="M512 70 L894 188 L956 132 L912 250 L912 584 L512 1000 L112 584 L112 250 L68 132 L130 188 Z" fill="url(#edge)"/>
+  <path d="M512 118 L846 222 L846 560 L512 914 L178 560 L178 222 Z" fill="url(#steel)" stroke="#0b0c10" stroke-width="10"/>
+
+  <!-- four tab lines (a bass), cut off by the shield -->
+  <g clip-path="url(#shieldClip)" stroke="#9aa1b1" stroke-width="16" stroke-linecap="square">
+    <line x1="150" y1="352" x2="874" y2="352"/>
+    <line x1="150" y1="452" x2="874" y2="452"/>
+    <line x1="150" y1="552" x2="874" y2="552"/>
+    <line x1="150" y1="652" x2="874" y2="652"/>
   </g>
-  <rect x="170" y="300" width="28" height="420" fill="#e7e9ee"/>
-  <rect x="826" y="300" width="28" height="420" fill="#e7e9ee"/>
-  <g font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="120" fill="#f0a030" text-anchor="middle">
-    <rect x="290" y="372" width="96" height="96" fill="#1d2027"/>
-    <text x="338" y="462">3</text>
-    <rect x="470" y="462" width="96" height="96" fill="#1d2027"/>
-    <text x="518" y="552">5</text>
-    <rect x="650" y="552" width="96" height="96" fill="#1d2027"/>
-    <text x="698" y="642">7</text>
-  </g>
+
+  <!-- the strike: a jagged bolt through the strings -->
+  <path d="M640 150 L392 548 L512 548 L370 902 L708 452 L578 452 L760 150 Z"
+        fill="url(#fire)" stroke="#0b0c10" stroke-width="22" stroke-linejoin="miter"/>
+  <path d="M640 150 L392 548 L512 548 L370 902" fill="none" stroke="#fff3c4" stroke-opacity="0.55" stroke-width="8" stroke-linejoin="miter"/>
 </svg>
