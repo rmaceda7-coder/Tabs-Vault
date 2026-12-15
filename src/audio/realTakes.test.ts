@@ -74,6 +74,8 @@ const takes = [
   { name: 'Recording11', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 again; app missed the 13th note (basstabs11.txt)
   { name: 'Recording12', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 2 + open G held (basstabs12.txt)
   { name: 'Recording13', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.2 }, // riff 1 x4 (basstabs13.txt)
+  { name: 'Recording15', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.9, maxExtra: 0.24 }, // 3.7 min, 4 riffs (basstabs14.txt + audio review), runs as one unit; 411/450, 103 extra (2026-12-11)
+  { name: 'Recording16', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 0.92, maxExtra: 0.21 }, // 97 s, the 4 riffs x2 (basstabs15.txt), runs as one unit; 200/211, 41 extra (2026-12-11)
   { name: 'dstd-bass-C-432-132bpm', tuning: 'Bass 4 D Standard (D G C F)', minMatch: 1, maxExtra: 0 },
   { name: 'bass-line-100bpm', tuning: 'Bass 4 Standard (E)', minMatch: 1, maxExtra: 0.06 },
 ]
@@ -103,9 +105,24 @@ describe('waveform detector on real and synthetic takes', () => {
       const N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
       console.log(`${t.name}: ${m}/${exp.notes.length} matched, ${got.length - m} extra, galop notes ${flexCount}\n  ` +
         scored.map((n) => `${n.start.toFixed(2)}:${N[n.pitch % 12]}${Math.floor(n.pitch / 12) - 1}`).join(' '))
+      if (process.env.ALIGN === t.name) {
+        // where the misses and extras are: walk the LCS table back
+        const a = exp.notes as number[], g = got, sc = scored.filter((n, i) => !(flex.has(n.pitch) && scored[i - 1]?.pitch === n.pitch))
+        const dp = Array.from({ length: a.length + 1 }, () => new Array(g.length + 1).fill(0))
+        for (let i = 1; i <= a.length; i++) for (let j = 1; j <= g.length; j++) dp[i][j] = a[i - 1] === g[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1])
+        const ops: string[] = []
+        let i = a.length, j = g.length
+        const nm = (p: number) => N[p % 12] + (Math.floor(p / 12) - 1)
+        while (i > 0 || j > 0) {
+          if (i > 0 && j > 0 && a[i - 1] === g[j - 1]) { ops.push(nm(a[i - 1])); i--; j-- }
+          else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) { ops.push(`+${nm(g[j - 1])}@${sc[j - 1].start.toFixed(1)}`); j-- }
+          else { ops.push(`-${nm(a[i - 1])}`); i-- }
+        }
+        console.log('ALIGN ' + ops.reverse().join(' '))
+      }
       expect(m / exp.notes.length).toBeGreaterThanOrEqual(t.minMatch)
       expect((got.length - m) / exp.notes.length).toBeLessThanOrEqual(t.maxExtra)
-    })
+    }, 60000) // the 3–4 minute takes need ~5 s each
   }
 })
 

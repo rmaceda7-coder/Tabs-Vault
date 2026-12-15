@@ -35,7 +35,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 3b | Automatic tempo + tempo changes (tempo map) | ✅ done (take 7: 129 → 147 at bar 9) |
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ✅ **checkpoint passed** (2026-12-10): "editor does the work as expected" |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ✅ creator: "editor behaves correctly" |
-| 5b | UI/UX round: fluid rhythm entry, selection, metal logo/theme, writing guide | ✅ built 2026-12-11; **awaiting checkpoint** (installers 23:41) |
+| 5b | UI/UX round: fluid rhythm entry, selection, metal logo/theme, writing guide | ✅ **checkpoint passed** (2026-12-15, creator: "Done") |
 | 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
@@ -107,6 +107,93 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
    - Octave-leap rule: 9+ semitones from both neighbours (was 12); F3 sat 10 above G2.
    - Android upload title: an opaque document id ("39") is no longer used as the song title (the field stays "Untitled"). The real fix needs a native ContentResolver query (open).
    - Result: **every real take complete**: BR1–4 riff units 32/32 (extras 0/0/1/0), BR5 36/36, BR6 36/36, 0 extra; synthetic takes unchanged. Verified in Node (recording replay), in the browser (fake-mic recording and uploads, including both synthetic baselines) and on the Android emulator (upload of take 6: tempo 124, on the beat, correct frets, title "Untitled").
+11. Audio round 14 (2026-12-11): `.test-audio/Recording14.wav` (228 s, 48 kHz, played almost non-stop) + `Screenshot1.jpg` (phone: "1 notes · 27 bars"). There is no reference tab yet, so there is no `.json` and the take is not scored.
+   - **Cause 1: the background estimate.** `detectMonoNotes` took the quietest 10 % of the take as the background level. Here less than 3 % of the take is silence, so that 10 % was playing (−25.7 dB, real background −61 dB). The attack threshold landed above the peak, and 1 attack was found.
+     - Fix: if the take's quietest second is more than 10 dB under the 10 % level, use that second instead. Takes 1–13 differ by < 4 dB between the two, so they keep the old value.
+   - **Cause 2: drift.** Envelope frames are 221 samples at 22.05 kHz (10.023 ms) but were counted as 10 ms. Attack times drifted 0.23 % early: 45 ms at 20 s, 80 ms at 36 s, 0.5 s by the end of a 3-minute take. On long takes, the pitch was read on the previous note.
+     - Fix: frames are now counted at their real length (`hopSec`).
+     - The read windows had been tuned under that drift, so they were re-tuned: pitch readings stop 40 ms before the next attack (was 5 ms); the re-pluck scan stops 40 ms before the note end (was 10 ms); the cross-string scan stops 0.15 s before (was 0.12).
+   - Result on takes 1–13: still note-exact.
+     - Better: BR7's tempo map and no-click path went from 70/72 to 72/72 on the beat.
+     - Worse: BR1 has 1 extra note in a G#1 gallop run (the run length was already unconfirmed). BR9's simulated no-click path has 1 note a 16th off (135 BPM fitted instead of 134); its test now allows 1.
+   - Take 14: 764 notes · 95 bars, 99 BPM, with 17 tempo markings (82–124). Same result in the browser and on the emulator.
+   - New unit test: a synthetic 60 s non-stop take must give 240 ± 5 % notes, with the last one on time.
+   - Take 15 (`Recording15.wav`, 224 s, good input level) + `basstabs14.txt` (the 4 riffs played, not their order or repeats).
+     - The 23:41 desktop build found nothing, and that code gives 5 notes. The current code gives 861. Installers rebuilt 16:25 (Windows + phone APK).
+     - First look against the riffs: riff 1 and riff 2 come out recognisable. Problems seen:
+       - fast repeats undercounted (C#2 ×6 for ×8; G1 ×3 for ×6)
+       - riff 3's open G1 often read as G2
+       - riff 4's repeated C2 pairs lose their second note
+       - the G11 (F#2) ×9 run in riff 2 reads as D#3/F2/F3
+     - Order from the creator: R1 ×2, R2 ×2, R3, R4, R3, R4, then repeat.
+       - The audio shows R3 and R4 each played twice in a row (about 10 s and 33–38 notes per block, one written pass is 18–19). It ends with R1 ×2.
+       - `.test-audio/Recording15.json` encodes [R1 R1 R2 R2 (R3 R3 R4 R4)×2] ×2 + R1 R1 (908 notes). Runs are "flexible" (one unit each). **Unconfirmed: ask the creator.**
+       - R2 as heard: A, C#2×9, F#2×9, B, C#2×9, then F#2×9 in the first R2 and G1×9 (open) in the second.
+     - **Open-G1 fix.** New `isOpenStringUnder` in `fixOctaveLeaps`.
+       - Problem: a note read 2× or 3× an open string (G2 or D3 over open G1) was really that open string. Its fundamental is silent, and it is plucked while the G2 (C7) before it still rings.
+       - Rule: the open string's partials the reading can't produce must be within 18 dB of its strongest 2nd–4th harmonic. That is the 5th, plus the 3rd for a 2× reading, or the 2nd/4th for a 3× reading. Measured on take 15: G1 plucks 9–16 dB under, real G2 notes 24–44 dB under.
+       - Why it also checks the 2nd/4th: take 7's A2 (3× D1) passed on the 5th alone; its D1 2nd/4th are 23+ dB under.
+     - Score (`realTakes.test.ts`, runs as one unit), with floors 0.85 / 0.36 locked:
+
+       | Code | Matched | Extra |
+       |---|---|---|
+       | Committed | 2/442 | 0 |
+       | Long-take fix | 382/442 | 154 |
+       | Plus open-G1 | **387/442** | 151 |
+
+     - Takes 1–13 are unchanged by the open-G1 rule.
+     - Verified: emulator upload 825 notes · 95 bars. Installers rebuilt 16:43 (Windows + phone).
+     - **Creator's answers (2026-12-11 ~17:00):**
+       1. R3 and R4 are played twice each round.
+       2. The run counts: check `screenshot2.png`. It reads the same as the txt. The audio's re-pluck dips (10 ms loudness) show exactly C#2 ×6 and G2 ×3, so the written ×8 is approximate.
+       3. The riff 2 run is on fret 10 (F2), not 11.
+       4. Riff 4 had one open C per pair. The creator's rule: "sometimes the written tabs are not accurate, we need to review both, audio and txt".
+     - Reference rebuilt from the tab + audio (820 notes):
+       - riff 1 runs C#2 ×6, G2 ×3, G1 ×3
+       - riff 2 run F2
+       - riff 4 = C2 C3 B2 | C2 C3 B2 G#2 B2 | C2 C3 B2 | C2 C3 G2 G#2 B2 (the audio has C3 where the tab says "0-7")
+       - flexible runs: D2, C#2, G2, G1, F2
+     - Two more fixes in `fixOctaveLeaps`:
+       - **Neighbours skip same-pitch notes.** A block of F2s read as F3 is now compared with the notes around the block, and the octave-too-high rule lowers it. That removed 16 F3 extras.
+       - **3× open-string rule uses the 2nd harmonic** (within 32 dB), not the 4th. A ringing open G1's 3rd (D3) sits at D1's 4th, which had made A2s read as D1. A real G1 read as D3 has its 2nd 24–26 dB under; an A2 over D1 40+ dB under.
+     - Score: **406/450, 108 extra**; floors 0.88 / 0.26. Takes 1–13 unchanged.
+     - Emulator: 826 notes · 95 bars. Installers rebuilt 17:03.
+     - Still wrong in take 15:
+       - riff 2's phrase B starts with G#2 read as G1/G#1 after the slide (about 8 misses)
+       - slides come out as chromatic passing notes (28.4 s, 95.5 s)
+       - soft open-G pairs split into 3–5 short notes (most extras)
+       - G1→G2 re-pluck at 62.72 missed (4 dB attack, octave change ignored by splits)
+12. Audio round 16 (2026-12-11 ~17:20): `.test-audio/Recording16.wav` (97 s) + `basstabs15.txt` (same riffs, each ×2). The creator reported errors in riffs 2 and 3.
+   - Order heard: R1 ×2, R2 ×2, (R3 ×2, R4 ×2) ×2. Both R2s end on the open-G run. `Recording16.json` reuses take 15's corrected riffs (360 notes, runs flexible).
+   - First score 197/211, 46 extra. Causes found:
+     - riff 3 open G1 read as **G3** (4×)
+     - G2 (C7) read as the open **G1**
+     - phrase B's G#2 read as **G#1** (octave low)
+     - A#2 read as A#1 / D#1
+     - riff 3's 4th pass (76.9–80.4 s): open G read as **C2**. Its spectrum equals the real open C2s of riff 4, and G1's 3rd and 5th are absent. **Most likely the creator plucked the open C string by mistake: ask.**
+     - a real open-G pluck (strong attack, full G1 harmonics) after each F2 run, before phrase B (33.1, 45.1 s): ask whether it's a pickup.
+   - Fixes in `fixOctaveLeaps`:
+     1. `isOpenStringUnder` also tests 4× (3rd within 18 dB, 5th within 24) and tries every open string the reading could be a harmonic of. Before, G3 found C2 first (3× C2) and stopped.
+     2. New `isOctaveUp`: a note whose own 3rd is 15+ dB and 5th 30+ dB under its strongest 2nd–4th, **and** whose 4th is 6+ dB over its 2nd, is the note an octave up. Applies to any pitch.
+        - The 4th-over-2nd condition keeps the creator's F2 on G10: its 2nd dominates. Without it, takes 5 and 7 each lost an F2 to F3.
+   - The real-take tests now have a 60 s timeout (the 3–4 minute takes need ~5 s).
+   - Score: take 16 **200/211, 41 extra**; take 15 **411/450, 103 extra**. Floors: 0.92 / 0.21 and 0.9 / 0.24. Takes 1–13 unchanged.
+   - Emulator: take 16, 359 notes · 42 bars. Installers rebuilt 17:23.
+   - Left in take 16:
+     - A#2 → A#1 (4.8 s) and A#2 → D#1 (42.0 s)
+     - one G#2 → G#1 at 45.4 s (short note between open-G plucks)
+     - slide passing notes
+     - the C2 "mistake" notes (they count as misses until the reference says C2)
+   - Earlier list for take 15 (before the creator's answers):
+       - fast repeats undercounted, the same on every repeat (C#2 ×6 for ×8, G2 ×3 for ×8, G1 ×3 for ×6): the creator should confirm the real counts
+       - soft open-G pairs split into 3–5 short notes
+       - R2's "11" run read as F2 (fret 10) with F3 strays
+       - R4's C2 pairs come out as one C2 (even spacing, so it may be the playing)
+       - 151 extras
+   - **Open:**
+     1. Score take 14 once the creator sends its tab; score take 15 riff by riff.
+     2. Check whether the 17 tempo changes are real or the tempo map wandering.
+     3. `detectMonoNotes` runs on the UI thread: about 46 s from upload to tab in the desktop browser for 228 s of audio, longer on a phone, and it runs again on every Sensitivity change. Candidate: move it into the worker.
 
 ### Waiting for the user (do these first next session)
 - Re-test Audio → tab with **D standard bass, 432 Hz, key C** with the round-8 build (2026-12-10, ~10:35). Keep the click on the speakers for the first take: that is how the app measures this PC's latency. Then ask the user to:

@@ -193,10 +193,26 @@ function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4
   // dropStringNoise removes later (take 8: F2 read as F1 next to a 0.1 s open G1)
   const pitched = notes.filter((n) => n.pitched && !(n.legato && opens.has(n.pitch) && n.duration < 0.13))
   for (let i = 0; i < pitched.length; i++) {
-    const n = pitched[i], prev = pitched[i - 1], next = pitched[i + 1]
+    const n = pitched[i]
+    // neighbours with another pitch: a run read an octave off (take 15: F2 ×9 on G-string 10,
+    // several in a row read as F3) is judged against the notes around the run
+    let a = i - 1, b = i + 1
+    while (a >= 0 && pitched[a].pitch === n.pitch) a--
+    while (b < pitched.length && pitched[b].pitch === n.pitch) b++
+    const prev = pitched[a], next = pitched[b]
     const near = [prev, next].filter((m): m is DetectedNote => !!m).map((m) => m.pitch)
     if (!near.length) continue
     const hz = a4 * Math.pow(2, (n.pitch - 69) / 12)
+    // an open string read as its 2nd or 3rd harmonic (take 15's riff 3: open G1 with a silent
+    // fundamental, plucked while the G2 before it still rings, read as G2 or as its own D3)
+    // (take 16: also read as its 4th harmonic, G3)
+    // (each open string it could be a harmonic of: G3 is 3 × C2 and 4 × G1)
+    const open = ([[12, 2], [19, 3], [24, 4]] as const).map(([d, k]) => ({ q: n.pitch - d, k }))
+      .find(({ q, k }) => opens.has(q) && isOpenStringUnder(pcm, sr, n.start, n.start + n.duration, a4 * Math.pow(2, (q - 69) / 12), k))
+    if (open) { n.pitch = open.q; continue }
+    // the reverse: only the octave sounds; the reading's own 3rd and 5th harmonics are missing
+    // (take 16: G2 on C-string 7 read as the open G1; G#2 on C8 read as G#1 after a slide)
+    if (n.pitch + 12 <= maxPitch && isOctaveUp(pcm, sr, n.start, n.start + n.duration, hz)) { n.pitch += 12; continue }
     // read an octave too high: leaps up away from both neighbours, fits an octave down
     if (n.pitch - 12 >= minPitch && Math.min(...near.map((p) => n.pitch - p)) >= 7 &&
         Math.min(...near.map((p) => Math.abs(n.pitch - 12 - p))) <= 5 &&
@@ -213,6 +229,47 @@ function fixOctaveLeaps(notes: DetectedNote[], pcm: Float32Array, sr: number, a4
         isOctaveTooLow(pcm, sr, n.start, n.start + n.duration, hz)) n.pitch += 12
   }
   return notes
+}
+
+/**
+ * True when the open string at `hz` sounds under a reading `k` times above it (2 or 3): its
+ * partials that the reading cannot have are close to its strongest 2nd–4th harmonic. That
+ * means the 5th within 18 dB, plus the 3rd (k = 2) or the 2nd (k = 3); for k = 4 the 3rd within
+ * 18 dB and the 5th within 24. Take 15: real open G1
+ * plucks have the 5th 9–16 dB under, real G2 notes (C-string 7) 24–44 dB under. Take 7's A2
+ * over D1 has the 5th 17 dB under, but its 2nd 40+ dB under (no D1 was plucked).
+ */
+function isOpenStringUnder(pcm: Float32Array, sr: number, t0: number, t1: number, hz: number, k: number): boolean {
+  const from = Math.floor((t0 + 0.01) * sr), to = Math.min(pcm.length, Math.floor(Math.min(t1, t0 + 0.4) * sr))
+  if (to - from < (4 * sr) / (5 * hz)) return false
+  const peak = (f: number) => Math.max(...[-30, 0, 30].map((c) => toneDb(pcm, sr, from, to, f * Math.pow(2, c / 1200))))
+  const [h2, h3, h4, h5] = [2, 3, 4, 5].map((m) => peak(m * hz))
+  const top = Math.max(h2, h3, h4)
+  // k = 2: the 3rd within 18 dB. k = 3: the 2nd within 32 dB (open G1 read as D3: 24–26 dB
+  // under; A2 read over D1: 40+ dB under). The 4th proves nothing for k = 3: a neighbouring
+  // open string ringing in sympathy can sound there (D1's 4th = D3 = open G1's 3rd).
+  // k = 4 (read as G3): the 3rd within 18 dB, the 5th within 24
+  if (k === 4) return h3 > top - 18 && h5 > top - 24
+  const own = k === 2 ? h3 > top - 18 : h2 > top - 32
+  return h5 > top - 18 && own
+}
+
+/**
+ * True when a note read at `hz` is the note an octave up: the reading's own 3rd and 5th
+ * harmonics are well under the strongest of its 2nd–4th (3rd 15+ dB, 5th 30+ dB).
+ * Take 16: G2 read as G1 had the 5th 38 dB under; real open G1 plucks have the 3rd within 8 dB.
+ * The 4th must also be 6+ dB over the 2nd.
+ */
+function isOctaveUp(pcm: Float32Array, sr: number, t0: number, t1: number, hz: number): boolean {
+  const from = Math.floor((t0 + 0.01) * sr), to = Math.min(pcm.length, Math.floor(Math.min(t1, t0 + 0.4) * sr))
+  if (to - from < (4 * sr) / (5 * hz)) return false
+  const peak = (f: number) => Math.max(...[-30, 0, 30].map((c) => toneDb(pcm, sr, from, to, f * Math.pow(2, c / 1200))))
+  const [h2, h3, h4, h5] = [2, 3, 4, 5].map((m) => peak(m * hz))
+  const top = Math.max(h2, h3, h4)
+  // and the octave note shows the shape every note has through this rig: its own fundamental
+  // (the string's 2nd) weak, its octave (the string's 4th) strong. A real F2 fretted on G10
+  // also lacks the open string's 3rd and 5th, but there the 2nd dominates (takes 5 and 7).
+  return h3 < top - 15 && h5 < top - 30 && h4 > h2 + 6
 }
 
 /** True when a note read at `hz` sounds only its even harmonics: it is the note an octave up. */
@@ -249,10 +306,20 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
   const band = lowPass(pcm, sr, bandTop)
   const db = envelope(band, sr, o.envelopeSec ?? Math.max(0.01, 1.1 / lowestHz))
   if (db.length < 4) return []
+  // The real frame length: 221 samples at 22.05 kHz is 10.023 ms, not 10 ms. Counting
+  // frames as 10 ms put attacks 0.23 % early: 80 ms by 36 s, so on long takes the pitch
+  // was read on the previous note (0.5 s off by the end of a 3-minute take).
+  const hopSec = Math.round(HOP_SEC * sr) / sr
   let peak = -120
   for (const v of db) peak = Math.max(peak, v)
   // Background (hum, hiss): the quietest 10 % of the take. Notes must stand well above it.
-  const noise = [...db].sort((a, b) => a - b)[Math.floor(db.length * 0.1)]
+  // A long take played almost non-stop has far less than 10 % silence, and that percentile
+  // then lands on the playing itself (a 3-minute take gave 1 note). Background is steady,
+  // so when the take's quietest second is much quieter still, that second is the background.
+  const sorted = [...db].sort((a, b) => a - b)
+  const q10 = sorted[Math.floor(db.length * 0.1)]
+  const quietestSecond = sorted[Math.min(Math.floor(db.length * 0.1), Math.round(1 / hopSec))]
+  const noise = q10 - quietestSecond > 10 ? quietestSecond : q10
   const floor = Math.max(-58, peak - (o.rangeDb ?? 35), noise + 10)
 
   // 1. Attacks: the envelope rises by riseDb above its quietest point in the last `look` frames.
@@ -268,7 +335,7 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
     // the attack starts where the rise begins
     let j = i
     while (j > i - look && j > 0 && db[j - 1] > low + 0.5) j--
-    const t = j * HOP_SEC
+    const t = j * hopSec
     if (onsets.length && t - onsets[onsets.length - 1] < MIN_GAP) continue
     onsets.push(t)
     rises.push(Math.max(...Array.from(db.subarray(i, Math.min(db.length, i + 4)))) - low)
@@ -294,21 +361,22 @@ export function detectMonoNotes(pcm: Float32Array, sr: number, o: MonoDetectOpti
   const notes: DetectedNote[] = []
   for (let k = 0; k < onsets.length; k++) {
     const start = onsets[k]
-    const next = k + 1 < onsets.length ? onsets[k + 1] : db.length * HOP_SEC
+    const next = k + 1 < onsets.length ? onsets[k + 1] : db.length * hopSec
     // 4. End: the next attack, or the level falls 30 dB under the note's peak (or under the floor).
-    const f0 = Math.round(start / HOP_SEC)
+    const f0 = Math.round(start / hopSec)
     let notePeak = -120
     for (let f = f0; f < Math.min(db.length, f0 + 8); f++) notePeak = Math.max(notePeak, db[f])
     let end = next
-    for (let f = f0 + 3; f < Math.round(next / HOP_SEC) && f < db.length; f++) {
-      if (db[f] < Math.max(floor, notePeak - 30)) { end = f * HOP_SEC; break }
+    for (let f = f0 + 3; f < Math.round(next / hopSec) && f < db.length; f++) {
+      if (db[f] < Math.max(floor, notePeak - 30)) { end = f * hopSec; break }
     }
     if (end - start < 0.03) end = Math.min(next, start + 0.03)
 
     // Readings from 25 ms after the attack (skip the pluck transient) to the end.
     const readings: { t: number; m: number; m1: number }[] = []
-    // Never read across the next attack (a still-ringing previous note would leak in).
-    const lastRead = Math.min(end + 0.03, next - 0.005)
+    // Never read across the next attack (a still-ringing previous note would leak in). The
+    // hand gets ready for the next pluck (finger on the string) ~40 ms before its attack.
+    const lastRead = Math.min(end + 0.03, next - 0.04)
     for (let t = start + 0.025; t + win / sr <= lastRead && t < start + 4; t += 0.015) {
       const r = readAt(t)
       if (r !== null) readings.push({ t, ...r })
@@ -587,7 +655,8 @@ function findCrossStringPlucks(notes: DetectedNote[], pcm: Float32Array, sr: num
     // scan inside the note for a pluck on another string
     const end = n.start + n.duration
     let t = n.start + 0.15
-    while (t < end - 0.12) {
+    // (stop 0.15 s before the next attack: the hand getting ready for it is not a pluck)
+    while (t < end - 0.15) {
       const r = bestRise(t)
       if (r && r.rise >= CROSS_RISE && r.prominent && r.p !== cur.pitch && Math.abs(r.p - cur.pitch) !== 12) {
         // the moment of the largest rise of that pitch (within 80 ms): the first frame over the
@@ -639,7 +708,7 @@ function splitReplucks(notes: DetectedNote[], band: Float32Array, sr: number, a4
   for (const n of notes) {
     if (!n.pitched || n.duration < 0.12) { out.push(n); continue }
     const period = Math.round(sr / (a4 * Math.pow(2, (n.pitch - 69) / 12)))
-    const t0 = Math.floor((n.start + 0.04) * sr), t1 = Math.floor((n.start + n.duration - 0.01) * sr)
+    const t0 = Math.floor((n.start + 0.04) * sr), t1 = Math.floor((n.start + n.duration - 0.04) * sr)
     const lv: number[] = []
     for (let e = t0; e + hop <= t1; e += hop) {
       let q = 0

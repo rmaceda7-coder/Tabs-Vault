@@ -104,6 +104,29 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
 - Round 13 (`Recording12`, `Recording13`): both note-exact. Creator: "now we have a great advance". **Checkpoint passed.**
 - Saving a transcription asks for a name, prefilled with a free one ("Recording 1", "Recording 2"…). User guide written (`docs/USER_GUIDE.md`).
 - Round 12 (`Recording11`): the one missing note was a C3 read as the open C2 (a sympathetic G3 made them repeat together). Notes read on an open string that sound only even harmonics now move up an octave. Result: 36/36.
+- Round 14 (2026-12-11, `Recording14`, a 3-minute take played almost non-stop; no reference tab yet): **1 note** came out (phone screenshot: "1 notes · 27 bars").
+  - Fixes in `monoDetect.ts`: a background estimate that works on long takes, and attack times without the 0.23 % drift. Details in HANDOFF §2, item 11.
+  - Result: 764 notes · 95 bars in the browser and on the emulator. Takes 1–13 are still note-exact.
+  - Awaiting the creator's tab for take 14 to score it.
+- Round 15 (2026-12-11, `Recording15`, 3.7 min, 4 riffs from `basstabs14.txt`):
+  - The 23:41 desktop build found 5 notes (no long-take fix).
+  - Open G1 notes (silent fundamental, read as G2/D3 over a ringing G2) are now recognised.
+  - Score: 387/442 riff units, 151 extra. Takes 1–13 unchanged. Installers rebuilt 16:43.
+  - The creator confirmed the order. The reference was rebuilt from tab + audio: the written counts and one fret were off.
+  - Octave fixes:
+    - F2 runs read as F3 are now corrected.
+    - A2 is no longer read as D1.
+  - Score: 406/450, 108 extra. Installers rebuilt 17:03.
+  - Next: riff 2's phrase B start (G#2 read low), open-G splits, slides.
+- Round 16 (2026-12-11, `Recording16`, 97 s, riffs ×2):
+  - Octave fixes:
+    - open G1 no longer reads as G3
+    - G2 no longer reads as G1
+    - notes that only sound their octave move up (the creator's F2 on G10 is protected)
+  - Score: take 16 200/211, take 15 411/450. Takes 1–13 unchanged. Installers rebuilt 17:23.
+  - Awaiting:
+    - whether riff 3's 4th pass hit the open C string by mistake
+    - whether the open G before phrase B is a pickup
 
 ## ✅ Step 4: Editor engine (the core of the app). Checkpoint passed 2026-12-10
 **Why here:** this is the largest and most complex part. Touch input, photo, audio and ASCII import corrections all produce their results through the same edit commands.
@@ -143,7 +166,7 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - copy/paste keeps techniques
   - new aggressive metal logo and app icons, metal theme
   - `docs/WRITING_TABS.md`, a complete guide to writing riffs
-- **Checkpoint:** write a palm-muted gallop riff with a triplet fill and a tempo change, on the desktop and on the phone, using the guide.
+- **Checkpoint:** write a palm-muted gallop riff with a triplet fill and a tempo change, on the desktop and on the phone, using the guide. **Passed 2026-12-15** (creator: "Done", no issues reported).
 
 ## ⬜ Step 6: Photo → tab and ASCII import
 - Paste text tab (`e|--3--5--`), which is parsed locally and free, with a default rhythm you then adjust.

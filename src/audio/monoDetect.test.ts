@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { dropStringNoise, type DetectedNote } from './monoDetect'
+import { detectMonoNotes, dropStringNoise, type DetectedNote } from './monoDetect'
+
+describe('long takes played almost non-stop', () => {
+  it('finds the notes when far less than 10 % of the take is silence', () => {
+    // 1 s of quiet hum, then 60 s of plucked D2 / G2 eighths at 120 BPM with no gaps
+    // (the creator's 3-minute take: the quietest 10 % was playing, and only 1 note came out).
+    const sr = 22050, lead = 1, plucks = 240, step = 0.25
+    const pcm = new Float32Array(Math.round((lead + plucks * step + 0.5) * sr))
+    for (let i = 0; i < pcm.length; i++) pcm[i] = 0.0005 * Math.sin(2 * Math.PI * 50 * i / sr)
+    for (let k = 0; k < plucks; k++) {
+      const hz = k % 2 ? 98 * 432 / 440 : 73.42 * 432 / 440
+      const s0 = Math.round((lead + k * step) * sr)
+      for (let i = 0; i < step * sr; i++) {
+        const t = i / sr, a = 0.4 * Math.exp(-t * 6)
+        pcm[s0 + i] += a * (Math.sin(2 * Math.PI * hz * t) + 0.5 * Math.sin(4 * Math.PI * hz * t))
+      }
+    }
+    const notes = detectMonoNotes(pcm, sr, { minPitch: 26, maxPitch: 61, a4: 432, riseDb: 5, openPitches: [41, 36, 31, 26] })
+      .filter((n) => n.pitched)
+    expect(notes.length).toBeGreaterThanOrEqual(plucks * 0.95)
+    expect(notes.length).toBeLessThanOrEqual(plucks * 1.05)
+    expect(notes.slice(0, 4).map((n) => n.pitch)).toEqual([38, 43, 38, 43])
+    expect(notes.slice(-4).map((n) => n.pitch)).toEqual([38, 43, 38, 43])
+    // no drift: the last attack is where it was played (frames are 221 samples, not 10 ms)
+    expect(Math.abs(notes[notes.length - 1].start - (lead + (plucks - 1) * step))).toBeLessThan(0.03)
+  })
+})
 
 const OPEN = [41, 36, 31, 26] // D standard bass: F2 C2 G1 D1
 const note = (start: number, pitch: number, o: Partial<DetectedNote> = {}): DetectedNote =>
