@@ -10,6 +10,7 @@ import { addScoreToLibrary, importFileToLibrary } from '../core/io/library'
 import { createSong, type NewTrackSpec } from '../core/model/newSong'
 import { getTunings } from '../core/model/tunings'
 import { createDemoSong } from '../core/model/demo'
+import { looksLikeTextTab } from '../import/asciiTab'
 
 type BandFilter = 'all' | 'none' | string
 type InstrumentFilter = 'all' | 'guitar' | 'bass'
@@ -56,7 +57,7 @@ export function Library() {
   async function importFiles() {
     let files
     try {
-      files = await pickFiles({ multiple: true, filterName: 'Tabs and backups', extensions: [...IMPORT_EXTENSIONS.map((e) => e.slice(1)), BACKUP_EXTENSION] })
+      files = await pickFiles({ multiple: true, filterName: 'Tabs and backups', extensions: [...IMPORT_EXTENSIONS.map((e) => e.slice(1)), BACKUP_EXTENSION, 'txt'] })
     } catch (e) {
       setError(`Could not open the file: ${e instanceof Error ? e.message : String(e)}`)
       return
@@ -66,6 +67,12 @@ export function Library() {
     const failed: string[] = []
     let lastId: string | null = null
     let changed = false
+    // A text tab opens in the Text tab screen for review (it has no rhythm to import blindly).
+    const txt = files.find((f) => /\.txt$/i.test(f.name) || looksLikeTextTab(f.bytes))
+    if (txt) {
+      go({ name: 'textTab', text: new TextDecoder().decode(txt.bytes), fileName: txt.name })
+      return
+    }
     for (const f of files) {
       if (looksLikeBackup(f.bytes)) {
         changed = (await importVaultFile(f.bytes)) || changed
@@ -128,6 +135,7 @@ ${getStorageLocation()}`, [
           <button className="primary" onClick={() => setShowNew(true)}>+ New song</button>
           <button onClick={importFiles}>Import file</button>
           <button onClick={() => go({ name: 'audio' })}>🎙 Audio → tab</button>
+          <button onClick={() => go({ name: 'textTab' })} title="Paste or open a text tab (e|--3--5--)">📝 Text tab</button>
           <button onClick={backupMenu}>Backup</button>
         </div>
         {error && <div className="error">{error}</div>}

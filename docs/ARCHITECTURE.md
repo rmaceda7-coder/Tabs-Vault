@@ -20,7 +20,7 @@
 Tauri v2 shell (src-tauri): Windows (WebView2) · Android (System WebView)
 ```
 
-Navigation is a tiny Zustand store (`src/app/store.ts`): `view = library | song(id) | audio`.
+Navigation is a tiny Zustand store (`src/app/store.ts`): `view = library | song(id) | audio | textTab(text?, fileName?)`.
 
 ## Source map
 
@@ -34,6 +34,10 @@ Navigation is a tiny Zustand store (`src/app/store.ts`): `view = library | song(
 | `src/editor/EditorSession.tsx` | Edit mode UI (Step 5: techniques row, fret pad, tap-a-string-line, note audition, phone layout): toolbar, status line, keyboard map, click-to-cursor (`beatMouseDown` / `noteMouseDown`, needs `includeNoteBounds`), cursor + bad-bar overlay from `api.boundsLookup`, autosave 1.2 s after the last edit |
 | `src/core/io/titles.ts` | `uniqueTitle`: free library names ("Riff 2", "Recording 1"…) |
 | `src/app/AudioImport.tsx` | Audio → tab screen: setup, input check, record/upload, analysis, result controls, save |
+| `src/app/TabImport.tsx` | Text tab → song screen (view `textTab`): paste / open .txt, tuning from string names, note length, live preview next to the text, Save / Add to a song |
+| `src/import/tabSong.ts` | `TabSong`: the format every tab import produces (text now, photo next): tracks, tuning, bars (measured or not), beats, notes {string 1 = highest, fret, techniques}, sections, warnings |
+| `src/import/asciiTab.ts` | Text tab parser (pure): systems, labels → tuning (`guessTuning`), columns → beats/chords, bar lines, techniques, `(x6)` / `X4` / `RIFF 1 x2` repeats written out; `looksLikeTextTab` (content check, Android may hide the .txt name) |
+| `src/import/toScore.ts` | `TabSong` → alphaTex → Score: lengths (given, fitted into marked bars, or a default for unmarked runs, padded with rests), sections, techniques as alphaTex note effects |
 | `src/app/backupActions.ts` | Export everything / one band; restore with duplicate strategy |
 | `src/app/store.ts` | View + cached bands/songs |
 | `src/components/TabViewer.tsx` | alphaTab API wrapper (render + synth player, auto-scroll container) |
@@ -86,6 +90,20 @@ SongView ✎ Edit ─▶ EditorSession ─▶ TabEditor(loadScore(gp))
 - Techniques are alphaTab note/beat properties (hammer-on and slide need a following note on the same string, or alphaTab drops them at `finish`). `addTrackFrom` copies a transcription's track via JSON, aligns its bars from bar 1 and assigns free MIDI channels.
 - History: the first autosave of a session keeps the pre-edit song as a version; later autosaves overwrite (`saveSong(..., { keepVersion: false })`).
 - Re-render: the whole score is re-rendered after each edit (alphaTab 1.9 has no public per-bar render). Fine for riffs and songs tested so far; measure on long songs on a phone before optimising.
+
+## Tab import (Step 6)
+
+```
+text ─▶ parseAsciiTab ─▶ TabSong ─▶ tabSongToTex(options) ─▶ AlphaTexImporter ─▶ Score ─▶ preview / save
+photo (6b, planned) ─▶ Claude vision, strict JSON ─▶ TabSong ─┘
+```
+
+- **Systems:** tab lines are grouped into systems. A system ends at 2+ blank lines, a line of text, or when the string names start again in order. One blank line between strings is allowed (the creator's files have it). A repeated top name does not split `E B G D A E` or `D A G D A D`.
+- **Beats:** notes are placed by their column in the original line, so lines whose names have different widths still line up (`F  --` vs `G --`). Notes whose columns overlap form a chord.
+- **Rhythm:** text has none. A run without bar lines (`measured: false`) gets the chosen default length and is padded with rests at its end. A bar between `|` lines fits its notes (the longest value that fits all of them). Lengths in the `TabSong` (from the photo path) are kept.
+- **Repeats** are written out (the editor has no repeat signs yet). A section heading names the first bar.
+- **Tuning:** `guessTuning` matches the string names against built-in and custom tunings by pitch class. Unknown names are built upwards from B0 (≤ 5 strings) or B1.
+- alphaTex 1.9 note effects go **before** the duration (`3.3{h}.8`). Beat effects go after it (`.8{d tu 3}`).
 
 ## Player (alphaTab)
 - `TabViewer` creates `AlphaTabApi` with `PlayerMode.EnabledSynthesizer`, soundfont `/soundfont/sonivox.sf2`, fonts `/font/` (copied by `@coderline/alphatab-vite`), scroll element = the viewer's own container (`ScrollMode.Continuous`).

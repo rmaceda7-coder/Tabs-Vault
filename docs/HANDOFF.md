@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-11, end of session 2. Done: audio rounds 2–13 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (fluid rhythm entry, selection, metal logo and theme, `WRITING_TABS.md`). **Resume at §7, item 1.**
+Last updated: 2026-12-15, session 3. Done: audio rounds 2–16 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (passed), **Step 6a text tab import** (awaiting checkpoint). **Resume at §7, item 1.**
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -36,7 +36,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ✅ **checkpoint passed** (2026-12-10): "editor does the work as expected" |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ✅ creator: "editor behaves correctly" |
 | 5b | UI/UX round: fluid rhythm entry, selection, metal logo/theme, writing guide | ✅ **checkpoint passed** (2026-12-15, creator: "Done") |
-| 6 | Photo → tab (Claude vision) + paste ASCII tab | ⬜ |
+| 6 | Photo → tab (Claude vision) + paste ASCII tab | 🟧 6a text tab ✅ built 2026-12-15, **awaiting checkpoint**; 6b photo ⬜ |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
 | 9 | Release: signed Windows installer + signed Android APK, beta round | ⬜ |
@@ -405,6 +405,27 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
   - a gallop typed with "− 0 → − 0 → 0 → + 0 …" fills 4/4 exactly (♪𝅘𝅥𝅯𝅘𝅥𝅯 ×4); selecting all 12 notes and pressing p palm-muted them; no console errors
   - phone width 412: rhythm row, Select + arrows row, frets row, with the tab in view
 
+### Session 3 (2026-12-15)
+- The creator's answers to the session-start questions: commit the audio rounds 14–16 work (done, `3350a32`, not pushed); the UI/UX round test is "Done" (checkpoint passed, no issues reported); continue with Step 6.
+- **Step 6a: Text tab → song.**
+  - Code: `src/import/` (`tabSong.ts` format, `asciiTab.ts` parser, `toScore.ts`) and the `src/app/TabImport.tsx` screen. Details are in ARCHITECTURE "Tab import".
+  - Entry points: **📝 Text tab** in the library; **Import file** on a `.txt`. A text tab is detected by its content, because Android's picker can give "49" as the name.
+  - The parser reads the creator's dialect:
+    - string names with different widths (`F  ` / `G `), so columns line up from the line start
+    - one blank line between strings; two blank lines between systems
+    - `1(x6)` and the typo `1(8)` = repeat counts
+    - `6~~~~10` = slide, `10~~~~` at the end = vibrato
+    - `X4` after a system; `RIFF 1 x2` headings = named sections, written out
+    - other text (e.g. "first attenmpt ~130bpm") goes to the song notes
+  - Rhythm: none in text. Unmarked runs get the chosen length (8ths by default) and are padded per repeated part. Bars marked with `|` get the longest value that fits.
+  - Tests: `asciiTab.test.ts` (18 tests: the creator's riffs 1, 1 ×4, 2 and the 4-riff file; a standard guitar tab with chords, `h`, `/`, `x`; PM, ghost, harmonic, bend; DADGAD and two E-standard systems; GP/XML/zip vs text detection). 151 tests in total.
+  - Verified in the browser: `basstabs15.txt` → D std from the names, 318 notes, 44 bars, sections RIFF 1–4 at bars 1/17/33/39; saved, reopened, edited (autosave), undone. `basstabs13.txt` through Import file → 52 notes, B1 C2 F2 C2 G1 G♯1… A guitar tab → Guitar Standard, 6 beats in 8ths plus a quarter rest. No console errors.
+  - Verified on the Android emulator:
+    - Open text file… and Import file both work; Save → "Riffs 14-15", tagged *from text*, plays 1:28
+    - fixed on the way: the title "49" (picker document id: new shared `readableBaseName`, also used by Audio → tab); the panes grid overlapping on the phone; the Cutive Mono font that Android substitutes for "Courier New"
+  - Phone layout: the header wraps so **Save to library** stays in view.
+  - The creator should check the result against their tabs. The default 8ths do not match the real rhythm of riff 2 (4.5 notes per bar in the audio), so the rhythm needs fixing in the editor.
+
 ## 3. What was implemented (by area)
 
 ### 3.1 Library and practice (Step 0–1)
@@ -478,23 +499,25 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-**Where we stopped (2026-12-11 night):** everything is committed and pushed. The installers in `builds/` (23:41) match the last commit. The creator has not tested the UI/UX round yet.
+**Where we stopped (2026-12-15):** audio rounds 14–16 are committed (`3350a32`, not pushed). Step 6a (text tab import) is built and verified but **not committed**. The installers in `builds/` from 2026-12-15 include it.
 
-1. **Checkpoint of the UI/UX round** (start here tomorrow). Ask the creator to install the 23:41 build and, following `docs/WRITING_TABS.md`, write a palm-muted gallop riff with a triplet fill and a tempo change, on the desktop and on the phone. Collect feedback on:
-   - rhythm entry ("length → fret → →", the "next: 8th" hint, trailing rests filling the bar)
-   - selection (Shift+arrows, **Select** on the phone)
-   - the phone pad rows
-   - the new logo and theme
-   - whether entered notes are heard (never verified: the emulator has no audio check)
-
-   Fix what comes back (agents `tab-editor-engineer`, `ui-ux-designer`), then record it in §2 and in ROADMAP.
-2. **Small editor follow-ups** if the creator wants them:
+1. **Checkpoint of Step 6a.** Ask the creator to open one of their `basstabs*.txt` (or paste any tab from the web) with **📝 Text tab**, check the notes and sections, save it, and fix the rhythm in the editor. Collect feedback on what the parser got wrong.
+2. **Step 6b: Photo → tab** (agent `photo-import-engineer`). Decisions needed from the creator first:
+   - an Anthropic API key (console.anthropic.com; usage is paid per image)
+   - storage: OS keychain via a Rust plugin (recommended) vs Stronghold
+   - Build steps:
+     - image picker / Android camera
+     - Rust command that sends the image to the Messages API, with the key read only on the Rust side
+     - a strict JSON schema that matches `TabSong`
+     - the review screen (photo next to the preview, reusing `TabImport`)
+   - Load the `claude-api` skill for current model IDs and image limits before writing API code.
+3. **Old item 1, done:** the UI/UX round checkpoint passed on 2026-12-15.
+4. **Small editor follow-ups** if the creator wants them:
    - repeat signs/endings, harmonics, two voices, more bend shapes (listed as "not possible yet" in `WRITING_TABS.md` §12)
    - per-bar re-render if long songs get slow on the phone
    - tapping the tab in edit mode also moves the player position (harmless, but maybe surprising)
-3. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`; takes 1–13 are the baseline, all note-exact). Add custom tunings to `.tabsvault` backups.
-4. **Step 6: photo → tab** (agent `photo-import-engineer`): ASCII-tab parser first (free, local; the creator's `basstabs*.txt` files are ready-made test cases), then Claude vision with a strict JSON schema and a review screen.
-5. **Step 9 groundwork:** release signing (Android keystore, Windows code signing), a smaller APK (release build), versioning.
+5. Audio: new riffs from the creator when the bass transmitter is charged (`audio-accuracy-check`; takes 1–13 are the baseline, all note-exact). Add custom tunings to `.tabsvault` backups.
+6. **Step 9 groundwork:** release signing (Android keystore, Windows code signing), a smaller APK (release build), versioning.
 
 Session routine that worked well:
 - verify every change in the browser (Playwright) **and** on the Android emulator (creator's standing request)

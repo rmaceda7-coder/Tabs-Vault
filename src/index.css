@@ -183,6 +183,31 @@ button.big { padding: 0.8rem 1rem; font-size: 1.05rem; }
 .audio-import .tab-scroll { min-height: 320px; }
 .small { font-size: 0.78rem; padding: 0.4rem 1rem; margin: 0; }
 
+/* Text tab → song: the text next to the result on wide screens, stacked on phones */
+.tab-import-panes { display: grid; grid-template-columns: minmax(300px, 2fr) 3fr; gap: 0; flex: 1 0 auto; }
+.tab-import-source, .tab-import-preview { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 1rem; min-width: 0; min-height: 0; }
+.tab-import-source { border-right: 1px solid var(--line); }
+.tab-import .row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.tab-import .row .small { padding: 0; }
+.tab-text { flex: 1; min-height: 260px; resize: vertical; font-family: ui-monospace, "Cascadia Mono", Consolas, "Roboto Mono", "Droid Sans Mono", monospace; font-size: 0.82rem; line-height: 1.35; white-space: pre; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem; tab-size: 4; }
+.tab-text:focus { outline: none; border-color: var(--accent); }
+.import-warnings { margin: 0; padding: 0.5rem 0.75rem 0.5rem 1.6rem; border: 1px solid #6b5418; border-left: 3px solid #f0b429; border-radius: var(--radius); color: #f0d48a; font-size: 0.8rem; background: #1d1910; }
+.import-warnings li + li { margin-top: 0.2rem; }
+.tab-import-preview .tab-scroll { flex: 1; min-height: 320px; }
+.tab-import-preview .empty { flex: 1; }
+@media (max-width: 900px) {
+  .tab-import-panes { grid-template-columns: 1fr; }
+  .tab-import-source { border-right: none; border-bottom: 1px solid var(--line); }
+  .tab-text { flex: none; height: 40vh; min-height: 180px; }
+}
+/* phones: keep Save in view; the actions get their own row */
+@media (max-width: 720px) {
+  .tab-import .song-header { flex-wrap: wrap; overflow-x: visible; }
+  .tab-import .song-head-title { max-width: none; }
+  .tab-import .song-head-title .muted { display: none; }
+  .tab-import .song-header > button:not(:first-child) { flex: 1 1 0; }
+}
+
 /* Input check: level meter + tuner */
 .input-check { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
 .level-meter { position: relative; height: 1.1rem; border-radius: 4px; overflow: hidden; background: var(--panel-2); }

@@ -4,6 +4,7 @@ import { Library } from './app/Library'
 import { SongView } from './app/SongView'
 import { DialogHost } from './components/Dialogs'
 import { AudioImport } from './app/AudioImport'
+import { TabImport } from './app/TabImport'
 
 export default function App() {
   const { view, loaded, refresh } = useApp()
@@ -21,6 +22,7 @@ export default function App() {
       {!loaded ? <div className="empty">Opening vault…</div>
         : view.name === 'library' ? <Library />
         : view.name === 'audio' ? <AudioImport />
+        : view.name === 'textTab' ? <TabImport key={view.fileName ?? ''} initialText={view.text} fileName={view.fileName} />
         : <SongView key={view.id} id={view.id} />}
       <DialogHost />
     </div>

@@ -1,6 +1,6 @@
 # TabsVault user guide
 
-TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing into a tab. It runs on Windows and Android.
+TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing, or a tab written as text, into a tab you can edit. It runs on Windows and Android.
 
 This guide covers what the app does today. Photo import and sharing are still to come (see [What's coming](#whats-coming)).
 
@@ -9,10 +9,11 @@ This guide covers what the app does today. Photo import and sharing are still to
 2. [The library](#2-the-library)
 3. [Practising a song](#3-practising-a-song)
 4. [Audio → tab: turn your playing into a tab](#4-audio--tab-turn-your-playing-into-a-tab)
+4b. [Text tab: import a written tab](#4b-text-tab-import-a-written-tab)
 5. [Editing a tab](#5-editing-a-tab)
 6. [Backups and where your songs live](#6-backups-and-where-your-songs-live)
 7. [Troubleshooting](#7-troubleshooting)
-7. [What's coming](#whats-coming)
+8. [What's coming](#whats-coming)
 
 ---
 
@@ -44,6 +45,7 @@ The library is the first screen. It lists every song as a card with its band, te
 - **+ New song** creates an empty song. Give it a title, band, tempo, number of bars and one or more tracks with their tunings (standard, drop, D standard, or your own custom tuning).
 - **Import file** adds Guitar Pro 3–8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`) or Capella (`.capx`) files, or restores a TabsVault backup (`.tabsvault`). You can pick several files at once.
 - **🎙 Audio → tab** turns a recording into a tab ([section 4](#4-audio--tab-turn-your-playing-into-a-tab)).
+- **📝 Text tab** turns a tab written as text into a song ([section 4b](#4b-text-tab-import-a-written-tab)).
 - **Backup** saves or restores your songs ([section 6](#6-backups-and-where-your-songs-live)).
 - An empty library offers **Add a demo song** so you can try playback straight away.
 
@@ -141,6 +143,44 @@ Saved transcriptions are tagged *from audio* (and *A=432* when you use another r
 ### 4.8 What the frets are based on
 
 The app picks strings and frets the way a player would. It keeps the hand in one position and avoids jumps, uses the low frets for low riffs, and stays in 5th–10th position when the riff sits there. Open strings are used when the hand is low on the neck.
+
+---
+
+## 4b. Text tab: import a written tab
+
+Turn a tab written as text (from a website, a notes app, or a `.txt` file like `basstabs1.txt`) into a song you can play and edit.
+
+1. In the library, press **📝 Text tab**. Or use **Import file** and pick a `.txt` file: it opens here for review.
+2. **Paste** the tab into the box, or press **📁 Open text file…**. The tab appears on the right (below on a phone) as you type.
+3. Check the settings:
+   - **Instrument and tuning** is taken from the string names at the start of each line (`F C G D` → *Bass 4 D Standard*). Without names, the tuning you last used for Audio → tab is chosen. Pick another one if it's wrong.
+   - **Note length**: text tabs have no rhythm, so every note gets this length (8th notes by default). A tab with bar lines (`|`) fits each bar's notes into the bar instead.
+   - **Time signature** and **Tempo**.
+4. Compare the result with the text, press **▶❚❚ Play** to hear it, then **Save to library** (or **Add to a song…** to add it as a new track of a song you have).
+5. Open the song and press **✎ Edit** to fix the rhythm ([Writing tabs](WRITING_TABS.md) shows how).
+
+Nothing is saved until you press Save. The yellow box lists what the import changed or guessed.
+
+**What it understands**
+
+| Written | Meaning |
+|---|---|
+| `e\|--3--5--\|` or `D --3--5--` | A string line: name, then the frets. Names are optional. Blank lines between strings are fine. |
+| `\|` | Bar line |
+| Numbers in the same column | A chord |
+| `1(x6)` or `1(6)` | That note six times |
+| `X4` at the end of a line | The line played four times |
+| `RIFF 1 x2` above a part | A section named "RIFF 1", played twice (the name shows above the bar) |
+| `5h7`, `7p5` | Hammer-on, pull-off |
+| `5/7`, `7\5`, `5s7`, `6~~~~10` | Slide (tildes running straight into the next fret) |
+| `7~~~` at the end, `7v` | Vibrato |
+| `7b9` | Bend |
+| `x` | Dead (muted) note |
+| `(5)` | Ghost note |
+| `<12>` | Harmonic |
+| `PM----` above a line | Palm mute over those notes |
+
+Repeats are written out in full, and each repeated part starts on a new bar. Other text (such as "first attempt ~130bpm") is kept in the song's notes.
 
 ---
 
@@ -265,7 +305,7 @@ Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kep
 
 ## What's coming
 
-- **Photo → tab**: turn a photo of a written tab or chord chart into an editable song.
+- **Photo → tab**: turn a photo of a written tab (handwritten or printed) or chord chart into an editable song. It will use the same review screen as Text tab.
 - **Sharing** with bandmates, chord boxes, and signed installers.
 
 TabsVault is created by Ramiro Maceda. See [AUTHORS.md](../AUTHORS.md).

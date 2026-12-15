@@ -79,6 +79,15 @@ export function fileNameFromPath(p: string): string {
   return s.split(/[\\/:]/).filter(Boolean).pop() ?? 'file'
 }
 
+/**
+ * A file name without its extension, usable as a song title. Android's picker can hand back
+ * an opaque document id ("39") instead of the name: that gives '' (shown as "Untitled").
+ */
+export function readableBaseName(name: string): string {
+  const base = name.replace(/\.[^.]+$/, '')
+  return /[A-Za-z]/.test(base) ? base : ''
+}
+
 export function safeFileName(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'song'
 }

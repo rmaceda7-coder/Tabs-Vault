@@ -1,7 +1,11 @@
 import { create } from 'zustand'
 import { listBands, listSongs, type Band, type SongMeta } from '../db/repo'
 
-export type View = { name: 'library' } | { name: 'song'; id: string } | { name: 'audio' }
+export type View =
+  | { name: 'library' }
+  | { name: 'song'; id: string }
+  | { name: 'audio' }
+  | { name: 'textTab'; text?: string; fileName?: string }
 
 interface AppState {
   view: View

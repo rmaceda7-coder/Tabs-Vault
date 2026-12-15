@@ -168,12 +168,19 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - `docs/WRITING_TABS.md`, a complete guide to writing riffs
 - **Checkpoint:** write a palm-muted gallop riff with a triplet fill and a tempo change, on the desktop and on the phone, using the guide. **Passed 2026-12-15** (creator: "Done", no issues reported).
 
-## ⬜ Step 6: Photo → tab and ASCII import
-- Paste text tab (`e|--3--5--`), which is parsed locally and free, with a default rhythm you then adjust.
-- Photo (camera on Android, image file on PC), read by Claude vision into a structured JSON of tracks, bars, notes and chord diagrams, then into a Score.
-- A review screen with the photo next to the result in the editor. Nothing is saved until you confirm it.
-- The API key is entered in Settings and kept in secure storage.
-- **Checkpoint:** a photo of one of your handwritten sheets becomes an editable song.
+## 🟧 Step 6: Photo → tab and ASCII import
+- ✅ **6a Text tab (2026-12-15):** paste a text tab or open a `.txt` (**📝 Text tab** in the library, or Import file). It is parsed locally and for free, with a default rhythm you then adjust.
+  - Reads standard tabs and the creator's own format: no `|`, blank lines between strings, `(x6)` counts, `X4` and `RIFF 1 x2` repeats, `~~~~` slides into a fret.
+  - Techniques: h p / \ s b ~ x, ghost notes, harmonics, `PM` lines.
+  - The tuning comes from the string names.
+  - Review screen: the text next to the preview, warnings, Save or Add to a song.
+  - 18 parser tests built on the creator's `basstabs*.txt`. Verified in the browser and on the Android emulator.
+  - **Checkpoint:** paste or open one of your text tabs and save it.
+- ⬜ **6b Photo**:
+  - Photo (camera on Android, image file on PC), read by Claude vision into the same `TabSong` (tracks, bars, notes, chord diagrams), then into a Score.
+  - The same review screen, with the photo next to the result. Nothing is saved until you confirm it.
+  - The API key is entered in Settings and kept in secure storage.
+  - **Checkpoint:** a photo of one of your handwritten sheets becomes an editable song.
 
 ## ⬜ Step 7: Sharing with bandmates
 - Export selected songs or a whole band as `.tabsvault`. On import, handle duplicates (skip, replace or keep both).

@@ -11,7 +11,7 @@ import { exportGp7, loadScore, summarize } from '../core/io/gp'
 import { getSong, saveSong } from '../db/repo'
 import { TabEditor } from '../editor/engine'
 import { addScoreToLibrary } from '../core/io/library'
-import { pickFiles, safeFileName, saveBytes } from '../platform/files'
+import { pickFiles, readableBaseName, safeFileName, saveBytes } from '../platform/files'
 import { KEYS } from '../audio/toTex'
 import { referenceCents } from '../audio/pitch'
 import { buildTab, instrumentRange, type BuiltTab } from '../audio/buildTab'
@@ -350,13 +350,12 @@ export function AudioImport() {
     }
     // Android's picker can hand back an opaque document id ("39") instead of the file name:
     // leave the title empty then (shown as "Untitled") rather than naming the song "39".
-    const base = f.name.replace(/\.[^.]+$/, '')
-    const readable = /[A-Za-z]/.test(base)
+    const base = readableBaseName(f.name)
     if (!title || title === autoTitle.current) {
-      autoTitle.current = readable ? base : ''
+      autoTitle.current = base
       setTitle(autoTitle.current)
     }
-    await analyze({ buffer, label: readable ? base : 'Audio file', recorded: null })
+    await analyze({ buffer, label: base || 'Audio file', recorded: null })
   }
 
   // ---- A/B playback ----
