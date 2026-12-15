@@ -43,6 +43,22 @@ The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/ap
 ### Unit tests
 `npm test`: all in `src/**/*.test.ts`, node environment. Add tests next to the module. Pure logic (storage, backups, the audio pipeline) is designed to be testable without a browser.
 
+### On-device OCR accuracy (browser)
+```bash
+mkdir -p public/__test-ocr && cp .test-audio/screenshot2.png .test-audio/basstabs*.txt public/__test-ocr/
+npx vite   # then Playwright MCP: browser_run_code_unsafe with filename scripts/ocr-bench.js
+rm -rf public/__test-ocr   # before any build: everything in public/ ships in the app
+```
+The bench scores OCR → parser against the parsed `.txt` (notes right / missed / extra) for the creator's screenshot and for renders in several fonts and as simulated photos. Dev builds expose `window.__tvOcr = { read, parse, layout }`; `read(blob, undefined, { keepImage: true })` returns the cleaned image the OCR saw (`debug.image`), and `{ psm }` tries another page-segmentation mode.
+
+### Rust tests (photo → tab, secure store)
+```powershell
+cd src-tauri
+cargo test -p tauri-plugin-secure-store           # round trip through Windows Credential Manager
+cargo test --lib -- --include-ignored             # error mapping + a real HTTPS call with a FAKE key (expects 401, free)
+```
+Never put a real API key in a test. To try a real photo, enter your key in the installed app (🔑 API key); the browser dev build has no native side and uses `window.__tvPhotoMock` instead (see ARCHITECTURE "Photo → tab").
+
 ### Browser end-to-end (Playwright MCP)
 1. `npx vite` in the background (port 5317, strict).
 2. `browser_navigate http://localhost:5317`.

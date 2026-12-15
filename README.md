@@ -10,7 +10,7 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 | Document | What's in it |
 |---|---|
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | **For players:** install, library, practice, Audio → tab, text tab import, backups, troubleshooting |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | **For players:** install, library, practice, Audio → tab, photo and text tab import, backups, troubleshooting |
 | [docs/WRITING_TABS.md](docs/WRITING_TABS.md) | **For players:** writing riffs step by step: gallops, triplets, stops, techniques, tempo and time changes, several tracks |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | **Start here (developers).** Current status, decisions, gotchas, what's waiting for testing, next steps |
 | [ROADMAP.md](ROADMAP.md) | Step-by-step plan (ordered by technical impact) with per-step status and feedback |
@@ -29,7 +29,7 @@ Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 | 3b | Automatic tempo, with tempo changes written into the tab | **Done** |
 | 4 | Tab editor engine: **✎ Edit** with keyboard and tap, undo/redo, bar validation, autosave | **Done** |
 | 5 | Editor input: fret pad, tap a string, hear notes, 11 techniques, track settings, add a transcription as a track | **Done** (awaiting checkpoint) |
-| 6 | Photo → tab (Claude vision) and text tab import | **Text tab done** (paste or open .txt, review, save); photo planned |
+| 6 | Photo → tab (Claude vision) and text tab import | **Done**: text tab; photos read on the device (free, offline), or by Claude with your own API key |
 | 7–9 | Sharing with bandmates, chord boxes and polish, signed release | Planned |
 
 ## Run it

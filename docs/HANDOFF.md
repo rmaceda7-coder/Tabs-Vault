@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-15, session 3. Done: audio rounds 2–16 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (passed), **Step 6a text tab import** (awaiting checkpoint). **Resume at §7, item 1.**
+Last updated: 2026-12-15, session 3. Done: audio rounds 2–16 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (passed), **Step 6a text tab import** (passed), **Step 6b photo → tab** (built, awaiting the creator's API key). **Resume at §7, item 2.**
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -36,7 +36,7 @@ A desktop (Windows) and mobile (Android) app for storing, writing, playing back 
 | 4 | Editor engine (cursor, commands, undo/redo, validation, autosave) | ✅ **checkpoint passed** (2026-12-10): "editor does the work as expected" |
 | 5 | Editor input (keyboard, touch fret pad), techniques, track settings | ✅ creator: "editor behaves correctly" |
 | 5b | UI/UX round: fluid rhythm entry, selection, metal logo/theme, writing guide | ✅ **checkpoint passed** (2026-12-15, creator: "Done") |
-| 6 | Photo → tab (Claude vision) + paste ASCII tab | 🟧 6a text tab ✅ built 2026-12-15, **awaiting checkpoint**; 6b photo ⬜ |
+| 6 | Photo → tab (Claude vision) + paste ASCII tab | 🟧 6a text tab ✅ **checkpoint passed** 2026-12-15 (basic tabs; complex tabs to be tested later); 6b photo 🟧 built 2026-12-15, **awaiting the creator's API key + checkpoint** |
 | 7 | Sharing with bandmates (`.tabsvault` per band, "Open with", file associations) | ⬜ (backup format already exists) |
 | 8 | Chord boxes, speed trainer, saved loop sections, polish | ⬜ |
 | 9 | Release: signed Windows installer + signed Android APK, beta round | ⬜ |
@@ -425,6 +425,53 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
     - fixed on the way: the title "49" (picker document id: new shared `readableBaseName`, also used by Audio → tab); the panes grid overlapping on the phone; the Cutive Mono font that Android substitutes for "Courier New"
   - Phone layout: the header wraps so **Save to library** stays in view.
   - The creator should check the result against their tabs. The default 8ths do not match the real rhythm of riff 2 (4.5 notes per bar in the audio), so the rhythm needs fixing in the editor.
+- Creator, 2026-12-15: text → tab "working correctly as far as I reviewed, with basic tabs" (complex tabs later). Decisions for photos: use Claude with their own API key; keep the key in the OS keychain. Question answered: devices without a key keep every other feature; bandmates receive finished songs.
+- **Step 6b: Photo → tab** (built, awaiting the key):
+  - Design: Claude writes the tab as **text in the parser's dialect** plus metadata (title, tempo, time signature, chords, sheet notes, unsure spots). Everything after that is the 6a screen and parser. The photo is shown above the editable text.
+  - Native side (`src-tauri/src/photo.rs`):
+    - streaming Messages API call, `claude-opus-5-5`, effort high, structured output, server-side fallback on refusals
+    - errors mapped to plain messages
+    - `reqwest` + `rustls`/`ring` + `webpki-roots` (works on Windows and Android without OpenSSL or the platform verifier)
+  - Key: local plugin `tauri-plugin-secure-store`. Windows uses Credential Manager; Android uses a Keystore AES-GCM key with `iv:ciphertext` in private prefs. It exposes no JS commands, and the key is never returned to the web view.
+  - UI:
+    - **📷 Photo…** and **🔑 API key** (✓ when set; replace or remove)
+    - progress with seconds and characters
+    - "Check against the photo" items; tap the photo to zoom
+    - tags *from photo*; chords and sheet text go to the song notes
+    - the Library button is now **📷 Photo / text tab**
+    - the dialog's `prompt` got a `secret` option
+  - Tests: `photoPrompt.test.ts` (5: schema shape for structured outputs, every field in the prompt, a reply in the prompt's format parses correctly, sanitising odd replies, chords to notes). 156 TS tests in total. Rust: status mapping, Credential Manager round trip, real HTTPS 401 with a fake key (`--include-ignored`).
+  - Verified:
+    - browser (dev mock): photo prepared (1399×923, 142 KB JPEG), busy state, text filled, RIFF sections, unsure spot listed, saved with tag and notes; no console errors
+    - Android emulator: fake key saved (the prefs hold only ciphertext; the plain key is not on disk), ✓ kept after a restart, photo picked from Downloads, real call to api.anthropic.com → "key was not accepted"; the test key was removed afterwards
+  - Found: Tauri's Android WebView ignores `<input capture>` (it opens the photo picker), so the Camera button was removed. On a phone, take the picture with the camera app first.
+  - Creator's improvement (same day): "we are importing [a photo] from gallery, so the import feature should support images in different formats", instead of an in-app camera. Done:
+    - **Import file** takes JPEG, PNG, WebP, GIF, BMP and AVIF. Files are recognised by content (`imageType.ts`; Android can hide the name) and open in the review screen, which reads them at once.
+    - HEIC is recognised and gets a "save as JPEG" message: neither WebView decodes HEIC.
+    - One photo or text tab per import; Guitar Pro files and backups in the same pick still import directly.
+    - The auto-read now shows any failure as an error (it could otherwise fail silently).
+    - Verified in the browser (Import file → PNG read via the mock; a HEIC file → the message) and on the emulator (Import file → `tabphoto.png` → read → real 401 with the leftover test key). **Remove the key** empties the store. The first emulator attempt showed the screen without a reading (screenshot 5 s after picking; cause not confirmed); the retry worked.
+  - **Step 6c, on-device OCR** (same day, after the creator decided against paid credits):
+    - `src/ocr/layout.ts` (pure, 7 tests) + `src/ocr/engine.ts` (Tesseract.js 7, LSTM, eng `4.0.0_best_int`, bundled to `public/ocr` by `scripts/copy-ocr-assets.mjs`). The pipeline is in ARCHITECTURE.
+    - Key idea: the OCR never reads dashes. The string lines are found in the ink and erased (staff-line removal); the symbols on each line are read by position.
+    - Tuned with `scripts/ocr-bench.js`. What moved the numbers:
+
+      | Change | Effect |
+      |---|---|
+      | Erase the lines before OCR | the clean image reads almost perfectly |
+      | PSM 6 instead of 11 | 50 → 87 notes on the screenshot |
+      | Despeckle | simulated photos 10 % → 71 % |
+      | Gap bridging from glyph height and dash gap | short tabs, which are enlarged 4×, stopped losing their lines |
+      | Join digits only with no line ink between them | proportional fonts |
+      | Merge near-duplicate bands | proportional fonts |
+      | A leading note letter is the string name | the name is not read as a fret |
+      | Speck size ∝ enlargement, for the OCR image only | the small dashes needed to find the lines survive |
+
+    - Final results: screenshot 150/159 (94 %), Courier 93 %, Consolas 88 %, Arial 69 %, simulated photos 85 % / 74 %.
+    - Screen: **Read with: This device (free)** (default, remembered in `tv.photoReader`) / **Claude**, plus **Read again**; the device reader adds a "check every fret" note; tags *from photo*.
+    - Verified: browser (real screen, `screenshot2.png` → 151 notes, D standard from the read string names, 4 sections, 1 s); Android emulator (Import file → photo → 151 notes in 7 s; **in airplane mode** the same in 6 s).
+    - **Not measured: handwriting** (no samples yet). Ask the creator for 2–3 photos of handwritten sheets plus the tab they show, save them in `.test-audio`, and add them to the bench.
+  - **Not verified:** a real photo read with Claude (needs a key with credits): accuracy, time and cost per photo. The Windows desktop UI was not driven by hand; its native paths were covered by the Rust tests above.
 
 ## 3. What was implemented (by area)
 
@@ -486,6 +533,7 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 11. **Basic Pitch `outputToNotesPoly` mutates its `frames`/`onsets` arguments** (frequency constraint, in place). Always pass copies of cached model output.
 12. Playwright MCP intercepts file choosers even inside `browser_run_code_unsafe` (`waitForEvent('filechooser')` hangs the script, which keeps running in the background). Upload one file per `browser_file_upload` call, and close the browser if a script gets stuck.
 13. **Browsers under-report audio latency** (WebView2 on the creator's PC: ~0.05 s reported, 0.31 s real round trip). Never trust `outputLatency` / track `latency` for grid placement. Measure it from the recorded click (`clickSync.ts`).
+14. **The emulator reverts app data on every boot** (`-no-snapshot-save` starts from the saved quick-boot snapshot and discards the session). Files removed with `adb` in one session come back in the next. To change app data for good, make the change in the app, then save a snapshot, or wipe the AVD.
 
 ---
 
@@ -499,18 +547,19 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-**Where we stopped (2026-12-15):** everything is committed and pushed (`3350a32` audio rounds 14–16, `d9e7050` Step 6a). The installers in `builds/` (2026-12-15 08:53) match the last commit.
+**Where we stopped (2026-12-15, evening):** everything is committed and pushed: Step 6a text tab, 6b photo with an AI model (optional), the photo import improvement (Import file takes images), and 6c on-device OCR (the default photo reader). The installers in `builds/` (2026-12-15 11:34) match it. Next: the creator's checkpoint with real photos (handwriting untested), then the provider menu (6d).
 
-1. **Checkpoint of Step 6a.** Ask the creator to open one of their `basstabs*.txt` (or paste any tab from the web) with **📝 Text tab**, check the notes and sections, save it, and fix the rhythm in the editor. Collect feedback on what the parser got wrong.
-2. **Step 6b: Photo → tab** (agent `photo-import-engineer`). Decisions needed from the creator first:
-   - an Anthropic API key (console.anthropic.com; usage is paid per image)
-   - storage: OS keychain via a Rust plugin (recommended) vs Stronghold
-   - Build steps:
-     - image picker / Android camera
-     - Rust command that sends the image to the Messages API, with the key read only on the Rust side
-     - a strict JSON schema that matches `TabSong`
-     - the review screen (photo next to the preview, reusing `TabImport`)
-   - Load the `claude-api` skill for current model IDs and image limits before writing API code.
+1. **Step 6a checkpoint passed (2026-12-15):** "working correctly as far as I reviewed, with basic tabs". The creator will test more complex tabs later; fix whatever comes back.
+2. **Creator's decision (2026-12-15): no paid API credits for now.**
+   - Claude photo reading stays as an optional feature (behind 🔑 API key).
+   - **On-device OCR** (free, offline): **built** (Step 6c, details below). **Checkpoint next**: the creator's handwritten and printed photos.
+   - **Then: a provider menu** under 🔑 API key, so one key setting can serve Claude, Google Gemini (which has a free tier) and other models later.
+   - The Step 6b checkpoint below waits until a provider with a usable key exists.
+3. **Step 6b checkpoint (deferred).** Built on 2026-12-15 (details in §2, "Session 3"). The creator is setting up their Anthropic API key. Ask them to:
+   - set a monthly spending limit in the console, then enter the key with **🔑 API key** (Windows and phone separately)
+   - read 2–3 photos of handwritten sheets (one clean, one messy) with **📷 Photo…**, compare the text with the photo, save one, and fix the rhythm in the editor
+   - report wrong frets, misaligned chords, missed repeat marks, and how long each read took. Real cost and time per photo have **not been measured** yet; note them.
+   - Likely follow-ups: in-app camera (Kotlin camera intent → file → same flow); prompt tuning from real sheets (keep `photoPrompt.test.ts` in step); per-bar rhythm if the sheets show it.
 3. **Old item 1, done:** the UI/UX round checkpoint passed on 2026-12-15.
 4. **Small editor follow-ups** if the creator wants them:
    - repeat signs/endings, harmonics, two voices, more bend shapes (listed as "not possible yet" in `WRITING_TABS.md` §12)

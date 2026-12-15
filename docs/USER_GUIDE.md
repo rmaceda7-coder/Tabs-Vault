@@ -1,15 +1,15 @@
 # TabsVault user guide
 
-TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing, or a tab written as text, into a tab you can edit. It runs on Windows and Android.
+TabsVault keeps your guitar and bass tabs in one place, plays them back so you can practise along, and turns a recording of your playing, a photo of a written tab, or a tab written as text, into a tab you can edit. It runs on Windows and Android.
 
-This guide covers what the app does today. Photo import and sharing are still to come (see [What's coming](#whats-coming)).
+This guide covers what the app does today. Sharing is still to come (see [What's coming](#whats-coming)).
 
 **Contents**
 1. [Install](#1-install)
 2. [The library](#2-the-library)
 3. [Practising a song](#3-practising-a-song)
 4. [Audio → tab: turn your playing into a tab](#4-audio--tab-turn-your-playing-into-a-tab)
-4b. [Text tab: import a written tab](#4b-text-tab-import-a-written-tab)
+4b. [Photo or text tab: import a written tab](#4b-photo-or-text-tab-import-a-written-tab)
 5. [Editing a tab](#5-editing-a-tab)
 6. [Backups and where your songs live](#6-backups-and-where-your-songs-live)
 7. [Troubleshooting](#7-troubleshooting)
@@ -43,9 +43,9 @@ The library is the first screen. It lists every song as a card with its band, te
 - **Search** finds songs by title, band or tag.
 - **All instruments / Guitar / Bass** shows only songs with that kind of track.
 - **+ New song** creates an empty song. Give it a title, band, tempo, number of bars and one or more tracks with their tunings (standard, drop, D standard, or your own custom tuning).
-- **Import file** adds Guitar Pro 3–8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`) or Capella (`.capx`) files, or restores a TabsVault backup (`.tabsvault`). You can pick several files at once.
+- **Import file** adds Guitar Pro 3–8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`) or Capella (`.capx`) files, or restores a TabsVault backup (`.tabsvault`). You can pick several files at once. It also takes **photos of tabs** (JPEG, PNG, WebP, GIF, BMP, AVIF) and **text tabs** (`.txt`): these open the review screen of [section 4b](#4b-photo-or-text-tab-import-a-written-tab), one at a time.
 - **🎙 Audio → tab** turns a recording into a tab ([section 4](#4-audio--tab-turn-your-playing-into-a-tab)).
-- **📝 Text tab** turns a tab written as text into a song ([section 4b](#4b-text-tab-import-a-written-tab)).
+- **📷 Photo / text tab** turns a photo of a written tab, or a tab written as text, into a song ([section 4b](#4b-photo-or-text-tab-import-a-written-tab)).
 - **Backup** saves or restores your songs ([section 6](#6-backups-and-where-your-songs-live)).
 - An empty library offers **Add a demo song** so you can try playback straight away.
 
@@ -146,20 +146,52 @@ The app picks strings and frets the way a player would. It keeps the hand in one
 
 ---
 
-## 4b. Text tab: import a written tab
+## 4b. Photo or text tab: import a written tab
 
-Turn a tab written as text (from a website, a notes app, or a `.txt` file like `basstabs1.txt`) into a song you can play and edit.
+Turn a written tab into a song you can play and edit: a **photo** of a handwritten or printed sheet, or a tab written as **text** (from a website, a notes app, or a `.txt` file like `basstabs1.txt`).
 
-1. In the library, press **📝 Text tab**. Or use **Import file** and pick a `.txt` file: it opens here for review.
-2. **Paste** the tab into the box, or press **📁 Open text file…**. The tab appears on the right (below on a phone) as you type.
-3. Check the settings:
+1. In the library, press **📷 Photo / text tab**. Or use **Import file** and pick a photo or a `.txt` file: it opens this screen, and a photo is read straight away.
+2. Bring in the tab:
+   - **📷 Photo…**: pick a photo (JPEG, PNG, WebP, GIF, BMP or AVIF). It is read and written as a tab into the box. On a phone, take the picture with the camera app first; the picker lists recent photos.
+     - **Read with: This device (free)** is the default. It works offline and needs no account; it takes a few seconds (the first time a little longer). It reads printed and screenshot tabs well; **handwriting is read less reliably**, so check every fret against the photo.
+     - **Read with: Claude** uses an AI model through your own Anthropic API key (see below). It reads handwriting better, and each photo is billed to that account.
+     - **Read again** reads the same photo with the other choice.
+   - **📁 Text file…**, or paste a text tab into the box.
+3. Compare: the photo is shown above the text (tap it to enlarge), the song appears on the right (below on a phone). Fix any wrong fret directly in the text; the song updates as you type. The yellow box lists what to check: after reading on the device, every fret ("check every fret against the photo"); after reading with Claude, the spots it was unsure about ("Check against the photo: …").
+4. Check the settings:
    - **Instrument and tuning** is taken from the string names at the start of each line (`F C G D` → *Bass 4 D Standard*). Without names, the tuning you last used for Audio → tab is chosen. Pick another one if it's wrong.
-   - **Note length**: text tabs have no rhythm, so every note gets this length (8th notes by default). A tab with bar lines (`|`) fits each bar's notes into the bar instead.
-   - **Time signature** and **Tempo**.
-4. Compare the result with the text, press **▶❚❚ Play** to hear it, then **Save to library** (or **Add to a song…** to add it as a new track of a song you have).
-5. Open the song and press **✎ Edit** to fix the rhythm ([Writing tabs](WRITING_TABS.md) shows how).
+   - **Note length**: written tabs have no rhythm, so every note gets this length (8th notes by default). A tab with bar lines (`|`) fits each bar's notes into the bar instead.
+   - **Time signature** and **Tempo** (filled in from the photo when they are written on it).
+5. Press **▶❚❚ Play** to hear it, then **Save to library** (or **Add to a song…** to add it as a new track of a song you have).
+6. Open the song and press **✎ Edit** to fix the rhythm ([Writing tabs](WRITING_TABS.md) shows how).
 
-Nothing is saved until you press Save. The yellow box lists what the import changed or guessed.
+**HEIC photos** (the default on many phones and iPhones) can't be opened yet; the app tells you how to save them as JPEG instead (share or export as JPEG, or set the camera to JPEG / "Most compatible").
+
+Nothing is saved until you press Save. Songs made from a photo are tagged *from photo*. With Claude, chord boxes and other writing on the photo (lyrics, "x4 then chorus") go into the song's notes.
+
+**What the device reader picks up**
+
+- The string lines themselves (typed dashes or drawn lines), straightened if the photo is slightly tilted.
+- String names at the start of each line (`F C G D`, `e B G D A E`), so the tuning is set for you.
+- Fret numbers (also two-digit ones like `12`), chords (numbers in the same column), `(x6)` after a fret, `X4` after a line, `h p b / ~` written straight after a fret, and headings such as `RIFF 1 x2` above a part.
+- Not yet: slides drawn as long `~~~~` between notes, bends drawn as arrows, rhythm notation. Add them in the text box or the editor.
+
+**Tips for a photo that reads well**
+
+- Straight on, in good light, without shadows across the page; fill the frame with the tab.
+- One page (or half a page) per photo. Crop away other things on the desk.
+- Screenshots of a tab on a screen read best of all.
+- Printed tabs read better than handwriting on the device. For handwriting, write the numbers clearly on the lines and leave space between them; or use **Read with: Claude**.
+
+**Optional: an AI model with an API key**
+
+Only needed for **Read with: Claude**; reading on the device needs nothing. Claude is Anthropic's AI, used through your own Anthropic account (support for other providers, such as Google Gemini, is planned). Each photo is billed to that account (usually a few cents).
+
+1. Create an account at **console.anthropic.com**, add billing, and set a **monthly spending limit** (Settings → Limits).
+2. Create a key: **API Keys → Create Key**. It starts with `sk-ant-`.
+3. In TabsVault, press **🔑 API key** and paste it. The button then shows **✓**.
+
+The key is kept in the device's secure storage (Windows Credential Manager, or the Android Keystore), never in your songs or backups, and is only sent to Anthropic when you read a photo. Each device needs its own entry; use **🔑 API key → Remove the key** to delete it. Devices without a key can do everything else, including text tabs. Bandmates don't need a key to play songs you made from photos.
 
 **What it understands**
 
@@ -290,6 +322,12 @@ Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kep
 | Problem | What to do |
 |---|---|
 | Windows says the app is unrecognised | **More info → Run anyway** (the app is not code-signed yet) |
+| Photo: "key was not accepted" | Check the key at console.anthropic.com (not deleted, right workspace), then **🔑 API key → Replace the key** |
+| Photo: "no credit" or "spending limit" | Add credit, or raise the monthly limit, in the Anthropic console |
+| Photo: "HEIC format" | Share or export the photo as JPEG (or set the camera to JPEG), then import that |
+| Photo: "too much on it" | Crop the photo to half the page and read each half |
+| Photo: the text has wrong frets | Fix them in the text box; a sharper, straight-on photo in good light reads best. Printed or screenshot tabs read better than handwriting on the device |
+| Photo: "No tab could be read on this device" | Crop to the tab, take it straight-on in good light, or type the tab next to the photo |
 | No sound in the recording / "silent take" message | Check **Input** and **Gain** in *Check input level and tuning*, and that the meter moves when you play |
 | Every note is a few semitones off | Set the **reference pitch** you tuned to (for example 432 Hz) and check the **tuning** |
 | Tempo is half or double | Use **½×** or **2×** next to the tempo |
@@ -305,7 +343,9 @@ Each song is a Guitar Pro 7 file, and the last 10 versions of every song are kep
 
 ## What's coming
 
-- **Photo → tab**: turn a photo of a written tab (handwritten or printed) or chord chart into an editable song. It will use the same review screen as Text tab.
+- **More AI models for photos**: a menu under **🔑 API key** to choose Claude or Google Gemini (which has a free tier), and more later.
+- **Better handwriting** on the device reader, tuned on real handwritten sheets.
+- **Taking the photo inside the app** (today: take it with the camera app, then pick it).
 - **Sharing** with bandmates, chord boxes, and signed installers.
 
 TabsVault is created by Ramiro Maceda. See [AUTHORS.md](../AUTHORS.md).

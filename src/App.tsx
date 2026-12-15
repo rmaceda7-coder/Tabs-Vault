@@ -22,7 +22,7 @@ export default function App() {
       {!loaded ? <div className="empty">Opening vault…</div>
         : view.name === 'library' ? <Library />
         : view.name === 'audio' ? <AudioImport />
-        : view.name === 'textTab' ? <TabImport key={view.fileName ?? ''} initialText={view.text} fileName={view.fileName} />
+        : view.name === 'textTab' ? <TabImport key={view.fileName ?? ''} initialText={view.text} initialImage={view.image} fileName={view.fileName} />
         : <SongView key={view.id} id={view.id} />}
       <DialogHost />
     </div>

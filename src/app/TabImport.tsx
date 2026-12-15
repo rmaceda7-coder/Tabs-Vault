@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type * as alphaTab from '@coderline/alphatab'
 import { useApp } from './store'
 import { ask } from '../components/Dialogs'
@@ -6,10 +6,14 @@ import { TabViewer } from '../components/TabViewer'
 import { exportGp7, loadScore, summarize } from '../core/io/gp'
 import { addScoreToLibrary } from '../core/io/library'
 import { uniqueTitle } from '../core/io/titles'
-import { getTunings } from '../core/model/tunings'
+import { describeTuning, getTunings } from '../core/model/tunings'
 import { getSong, saveSong } from '../db/repo'
 import { TabEditor } from '../editor/engine'
-import { pickFiles, readableBaseName } from '../platform/files'
+import { isTauri, pickFiles, readableBaseName } from '../platform/files'
+import { hasApiKey, photoErrorText, PhotoError, prepareImage, readTabPhoto, removeApiKey, saveApiKey, type PreparedImage } from '../platform/photo'
+import { readingNotes, type PhotoReading } from '../import/photoPrompt'
+import { HEIC_HELP, IMAGE_EXTENSIONS, imageKind } from '../import/imageType'
+import { readTabOnDevice } from '../ocr/engine'
 import { guessTuning, parseAsciiTab } from '../import/asciiTab'
 import { countNotes, type NoteValue } from '../import/tabSong'
 import { defaultTuning, tabSongToScore } from '../import/toScore'
@@ -22,6 +26,10 @@ import { defaultTuning, tabSongToScore } from '../import/toScore'
 
 const TIME_SIGS: Record<string, [number, 2 | 4 | 8]> = { '4/4': [4, 4], '3/4': [3, 4], '2/4': [2, 4], '6/8': [6, 8], '5/4': [5, 4], '7/8': [7, 8] }
 const FROM_TAB = '__tab'
+
+/** Who reads a photo: the on-device OCR (free, offline) or an AI model with an API key. */
+type Reader = 'device' | 'claude'
+const READER_KEY = 'tv.photoReader'
 
 const EXAMPLE = `Paste a text tab here, for example:
 
@@ -49,7 +57,7 @@ function lastAudioTuning(): string | null {
   }
 }
 
-export function TabImport({ initialText = '', fileName = '' }: { initialText?: string; fileName?: string }) {
+export function TabImport({ initialText = '', initialImage, fileName = '' }: { initialText?: string; initialImage?: Uint8Array; fileName?: string }) {
   const { go, bands, songs, refresh } = useApp()
   const [text, setText] = useState(initialText)
   const [parsedText, setParsedText] = useState(initialText)
@@ -65,6 +73,32 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
   const [api, setApi] = useState<alphaTab.AlphaTabApi | null>(null)
   const [error, setError] = useState<string | null>(null)
   const tunings = useMemo(() => getTunings(), [])
+  // Photo → tab
+  const [photo, setPhoto] = useState<PreparedImage | null>(null)
+  const [reading, setReading] = useState<PhotoReading | null>(null)
+  const [photoBusy, setPhotoBusy] = useState<{ chars: number; started: number; which: Reader } | null>(null)
+  const [photoBytes, setPhotoBytes] = useState<Uint8Array | null>(null)
+  const [reader, setReader] = useState<Reader>(() => (localStorage.getItem(READER_KEY) === 'claude' ? 'claude' : 'device'))
+  const [readBy, setReadBy] = useState<Reader | null>(null)
+  const [ocrWarnings, setOcrWarnings] = useState<string[]>([])
+  const [photoSecs, setPhotoSecs] = useState<number | null>(null)
+  const [photoOpen, setPhotoOpen] = useState(true)
+  const [zoom, setZoom] = useState(false)
+  const [keySet, setKeySet] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    hasApiKey().then(setKeySet, () => setKeySet(false))
+  }, [])
+  // Tick once a second while Claude reads, so the elapsed time moves.
+  const [elapsed, setElapsed] = useState(0)
+  const busyStart = photoBusy?.started
+  useEffect(() => {
+    if (!busyStart) return
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - busyStart) / 1000)), 1000)
+    return () => { clearInterval(t); setElapsed(0) }
+  }, [busyStart])
+  // Free the photo's object URL when it is replaced or the screen closes.
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url) }, [photo])
 
   // Parse shortly after typing stops.
   useEffect(() => {
@@ -113,7 +147,12 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
 
   const ok = built && 'score' in built ? built : null
   const previewGp = useMemo(() => (ok ? exportGp7(ok.score) : null), [ok])
-  const warnings = [...(song?.warnings ?? []), ...(ok?.warnings ?? [])]
+  const warnings = [
+    ...(reading?.uncertain ?? []).map((u) => `Check against the photo: ${u}`),
+    ...(readBy === 'device' ? ['Read on this device: check every fret against the photo. Handwriting is read less reliably than print.', ...ocrWarnings] : []),
+    ...(song?.warnings ?? []),
+    ...(ok?.warnings ?? []),
+  ]
   const hasBarLines = !!track?.bars.some((b) => b.measured)
   const hasUnmeasured = !!track?.bars.some((b) => !b.measured)
 
@@ -135,8 +174,148 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
     }
   }
 
+  /** Adds, replaces or removes the Anthropic API key (kept by the native side only). */
+  async function manageKey(): Promise<boolean> {
+    if (!isTauri()) {
+      await ask.alert('Photo reading works in the installed app (Windows and Android), not in the browser version.')
+      return false
+    }
+    if (keySet) {
+      const c = await ask.choose('Anthropic API key for photo reading: one is saved on this device.', [
+        { value: 'replace', label: 'Replace the key', hint: 'Paste a new key' },
+        { value: 'remove', label: 'Remove the key', hint: 'Photo reading stops on this device' },
+      ])
+      if (c === 'remove') {
+        await removeApiKey()
+        setKeySet(false)
+        return false
+      }
+      if (c !== 'replace') return true
+    }
+    const key = await ask.prompt(
+      'Paste your Anthropic API key (it starts with sk-ant-).\n\nIt is kept in this device’s secure storage (Windows Credential Manager or the Android Keystore) and is only sent to Anthropic when you read a photo. Each photo is billed to that account.',
+      '', 'Save key', { secret: true })
+    if (!key?.trim()) return false
+    try {
+      await saveApiKey(key)
+      setKeySet(true)
+      return true
+    } catch (e) {
+      await ask.alert(typeof e === 'string' ? e : e instanceof Error ? e.message : String(e))
+      return false
+    }
+  }
+
+  async function readPhoto(bytes: Uint8Array) {
+    setError(null)
+    if (imageKind(bytes) === 'heic') {
+      setError(HEIC_HELP)
+      return
+    }
+    let img: PreparedImage
+    try {
+      img = await prepareImage(new Blob([new Uint8Array(bytes)]))
+    } catch {
+      setError('Could not open that image. Use a JPEG, PNG, WebP, GIF, BMP or AVIF photo.')
+      return
+    }
+    setPhoto(img)
+    setPhotoBytes(bytes)
+    setPhotoOpen(true)
+    await runReader(reader, bytes, img)
+  }
+
+  /** Reads the current photo with the chosen reader: on the device (free) or an AI with a key. */
+  async function runReader(which: Reader, bytes = photoBytes, img = photo) {
+    if (!bytes || !img) return
+    setError(null)
+    setReading(null)
+    setOcrWarnings([])
+    setPhotoSecs(null)
+    setReadBy(null)
+    if (which === 'claude' && !(await hasApiKey()) && !(await manageKey())) {
+      setError('Reading with Claude needs an Anthropic API key (🔑 API key). Or choose "On this device".')
+      return
+    }
+    const started = Date.now()
+    setPhotoBusy({ chars: 0, started, which })
+    try {
+      let tabText: string
+      if (which === 'device') {
+        const r = await readTabOnDevice(new Blob([new Uint8Array(bytes)]))
+        setOcrWarnings(r.warnings)
+        tabText = r.text
+        if (!r.notes) {
+          setError('No tab could be read on this device. Try a sharper, straight-on photo in good light, or type the tab next to the photo.')
+          if (!r.text.trim()) return
+        }
+      } else {
+        const preset = tunings[tuning] ?? (lastAudioTuning() ? tunings[lastAudioTuning()!] : undefined)
+        const hint = preset ? `${preset.instrument === 'bass' ? 'a bass' : 'a guitar'} with ${preset.notes.length} strings tuned ${describeTuning(preset)} (low to high)` : null
+        const r = await readTabPhoto(img, hint, (chars) => setPhotoBusy({ chars, started, which }))
+        setReading(r)
+        if (!r.readable || !r.tabText.trim()) {
+          setError(`No tab found in the photo.${r.notes.length ? ' ' + r.notes.join(' ') : ''}`)
+          return
+        }
+        tabText = r.tabText
+        if (r.title && (!title.trim() || title === autoTitle)) { setTitle(r.title); setAutoTitle(r.title) }
+        if (r.tempo) setTempo(r.tempo)
+        if (r.timeSignature && TIME_SIGS[r.timeSignature]) setTimeSig(r.timeSignature)
+      }
+      setText(tabText)
+      setParsedText(tabText)
+      setReadBy(which)
+      setPhotoSecs(Math.round((Date.now() - started) / 1000))
+    } catch (e) {
+      if (which === 'device') setError(`Could not read the photo on this device: ${e instanceof Error ? e.message : String(e)}`)
+      else {
+        setError(photoErrorText(e))
+        if (e instanceof PhotoError && (e.kind === 'no_key' || e.kind === 'bad_key')) setKeySet(e.kind === 'bad_key')
+      }
+    } finally {
+      setPhotoBusy(null)
+    }
+  }
+
+  function chooseReader(which: Reader) {
+    setReader(which)
+    try { localStorage.setItem(READER_KEY, which) } catch { /* private mode */ }
+  }
+
+
+  const startedWith = useRef<Uint8Array | null>(null)
+  useEffect(() => {
+    if (!initialImage || startedWith.current === initialImage) return
+    startedWith.current = initialImage
+    readPhoto(initialImage).catch((e) => setError(photoErrorText(e)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialImage])
+
+  async function pickPhoto() {
+    try {
+      const files = await pickFiles({ multiple: false, extensions: IMAGE_EXTENSIONS, filterName: 'Photos' })
+      if (files.length) await readPhoto(files[0].bytes)
+    } catch (e) {
+      setError(`Could not open the photo: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  function clearAll() {
+    setText('')
+    setParsedText('')
+    setPhoto(null)
+    setPhotoBytes(null)
+    setReadBy(null)
+    setOcrWarnings([])
+    setReading(null)
+    setPhotoSecs(null)
+    setError(null)
+  }
+
   function songNotes(): string {
-    const parts = ['Imported from a text tab.']
+    const parts = [readBy === 'claude' ? 'Imported from a photo (read by Claude).' : readBy === 'device' ? 'Imported from a photo (read on this device).' : 'Imported from a text tab.']
+    if (reading) parts.push(...readingNotes(reading))
     if (song?.notes?.length) parts.push(song.notes.join('\n'))
     return parts.join('\n')
   }
@@ -149,7 +328,8 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
     if (entered === null) return
     const name = entered.trim() ? uniqueTitle(entered, titles) : suggested
     ok.score.title = name
-    const id = await addScoreToLibrary(ok.score, bandId || null, { tags: ['from text'], notes: songNotes() })
+    if (reading?.artist) ok.score.artist = reading.artist
+    const id = await addScoreToLibrary(ok.score, bandId || null, { tags: [readBy ? 'from photo' : 'from text'], notes: songNotes() })
     await refresh()
     go({ name: 'song', id })
   }
@@ -182,8 +362,8 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
       <header className="song-header">
         <button onClick={back}>← Library</button>
         <div className="song-head-title">
-          <h1>Text tab → song</h1>
-          <span className="muted">Paste a text tab, check it, then save it</span>
+          <h1>Photo or text → song</h1>
+          <span className="muted">Read a photo of a tab, or paste a text tab; check it, then save it</span>
         </div>
         <button disabled={!ok} onClick={addToSong} title="Add as a new track of a song in your library">Add to a song…</button>
         <button className="primary" disabled={!ok} onClick={save}>Save to library</button>
@@ -236,10 +416,34 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
         <div className="tab-import-panes">
           <section className="tab-import-source">
             <div className="row">
-              <button onClick={openFile}>📁 Open text file…</button>
-              {text && <button className="ghost" onClick={() => { setText(''); setParsedText('') }}>Clear</button>}
+              <button onClick={pickPhoto} disabled={!!photoBusy} title="Read a photo of a written tab: on this device (free) or with an AI model. On a phone, take the picture with the camera app first.">📷 Photo…</button>
+              <button onClick={openFile} disabled={!!photoBusy}>📁 Text file…</button>
+              <button className="ghost" onClick={manageKey} disabled={!!photoBusy}
+                title="Anthropic API key used to read photos">🔑 API key{keySet ? ' ✓' : ''}</button>
+              {(text || photo) && !photoBusy && <button className="ghost" onClick={clearAll}>Clear</button>}
               <span className="muted small">{ok ? `${ok.notes} notes · ${ok.bars} bars` : song && song.tracks.length > 0 ? 'No notes found' : ''}</span>
             </div>
+            {photo && (
+              <div className="photo-box">
+                <div className="row">
+                  <button className="ghost mini" onClick={() => setPhotoOpen(!photoOpen)}>{photoOpen ? '▾ Photo' : '▸ Photo'}</button>
+                  {photoBusy && <span className="photo-status"><span className="spinner" /> {photoBusy.which === 'device' ? 'Reading the photo on this device' : 'Claude is reading the photo'}… {elapsed} s{photoBusy.chars ? ` · ${photoBusy.chars} characters` : ''}</span>}
+                  {!photoBusy && photoSecs !== null && readBy && <span className="muted small">Read {readBy === 'device' ? 'on this device' : 'by Claude'} in {photoSecs} s. Compare the text with the photo and fix what differs.</span>}
+                  {!photoBusy && (
+                    <span className="reader-pick">
+                      <label>Read with
+                        <select value={reader} onChange={(e) => chooseReader(e.target.value as Reader)}>
+                          <option value="device">This device (free)</option>
+                          <option value="claude">Claude{keySet ? '' : ' (needs API key)'}</option>
+                        </select>
+                      </label>
+                      <button className="mini" onClick={() => runReader(reader)}>Read again</button>
+                    </span>
+                  )}
+                </div>
+                {photoOpen && <img className="photo-thumb" src={photo.url} alt="The photo being read" onClick={() => setZoom(true)} title="Tap to enlarge" />}
+              </div>
+            )}
             <textarea className="tab-text" value={text} spellCheck={false} wrap="off" placeholder={EXAMPLE}
               onChange={(e) => setText(e.target.value)} aria-label="Text tab" />
             {warnings.length > 0 && (
@@ -259,10 +463,16 @@ export function TabImport({ initialText = '', fileName = '' }: { initialText?: s
             )}
             {previewGp
               ? <TabViewer key={ok!.tex} data={previewGp} onApi={setApi} />
-              : <div className="empty">The tab appears here as you paste it.</div>}
+              : <div className="empty">{photoBusy ? (photoBusy.which === 'device' ? 'Reading the photo… the first time loads the reader (a few seconds).' : 'Reading the photo… this takes up to a minute.') : 'The tab appears here as you paste it or read a photo.'}</div>}
           </section>
         </div>
       </div>
+      {zoom && photo && (
+        <div className="photo-zoom" onClick={() => setZoom(false)} role="dialog" aria-label="Photo">
+          <img src={photo.url} alt="The photo being read" />
+          <button className="photo-zoom-close" onClick={() => setZoom(false)}>✕ Close</button>
+        </div>
+      )}
     </div>
   )
 }

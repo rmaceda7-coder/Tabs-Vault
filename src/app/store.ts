@@ -5,7 +5,7 @@ export type View =
   | { name: 'library' }
   | { name: 'song'; id: string }
   | { name: 'audio' }
-  | { name: 'textTab'; text?: string; fileName?: string }
+  | { name: 'textTab'; text?: string; image?: Uint8Array; fileName?: string }
 
 interface AppState {
   view: View

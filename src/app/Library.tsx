@@ -4,13 +4,14 @@ import { useApp } from './store'
 import { deleteBand, getStorageLocation, newId, saveBand } from '../db/repo'
 import { exportVault, importVaultFile } from './backupActions'
 import { BACKUP_EXTENSION, looksLikeBackup } from '../core/io/backup'
-import { pickFiles } from '../platform/files'
+import { pickFiles, type PickedFile } from '../platform/files'
 import { IMPORT_EXTENSIONS } from '../core/io/gp'
 import { addScoreToLibrary, importFileToLibrary } from '../core/io/library'
 import { createSong, type NewTrackSpec } from '../core/model/newSong'
 import { getTunings } from '../core/model/tunings'
 import { createDemoSong } from '../core/model/demo'
 import { looksLikeTextTab } from '../import/asciiTab'
+import { IMAGE_EXTENSIONS, imageKind } from '../import/imageType'
 
 type BandFilter = 'all' | 'none' | string
 type InstrumentFilter = 'all' | 'guitar' | 'bass'
@@ -57,7 +58,7 @@ export function Library() {
   async function importFiles() {
     let files
     try {
-      files = await pickFiles({ multiple: true, filterName: 'Tabs and backups', extensions: [...IMPORT_EXTENSIONS.map((e) => e.slice(1)), BACKUP_EXTENSION, 'txt'] })
+      files = await pickFiles({ multiple: true, filterName: 'Tabs, photos and backups', extensions: [...IMPORT_EXTENSIONS.map((e) => e.slice(1)), BACKUP_EXTENSION, 'txt', ...IMAGE_EXTENSIONS] })
     } catch (e) {
       setError(`Could not open the file: ${e instanceof Error ? e.message : String(e)}`)
       return
@@ -67,12 +68,14 @@ export function Library() {
     const failed: string[] = []
     let lastId: string | null = null
     let changed = false
-    // A text tab opens in the Text tab screen for review (it has no rhythm to import blindly).
-    const txt = files.find((f) => /\.txt$/i.test(f.name) || looksLikeTextTab(f.bytes))
-    if (txt) {
-      go({ name: 'textTab', text: new TextDecoder().decode(txt.bytes), fileName: txt.name })
-      return
-    }
+    // Photos and text tabs open in the review screen (photos are read by Claude, text has no
+    // rhythm to import blindly). One at a time; Guitar Pro files and backups import directly.
+    const isPhoto = (f: PickedFile) => imageKind(f.bytes) !== null || /\.(jpe?g|jfif|png|webp|gif|bmp|avif|heic|heif)$/i.test(f.name)
+    const isText = (f: PickedFile) => !isPhoto(f) && (/\.txt$/i.test(f.name) || looksLikeTextTab(f.bytes))
+    const review = files.find((f) => isPhoto(f) || isText(f))
+    const direct = files.filter((f) => !isPhoto(f) && !isText(f))
+    const skipped = files.filter((f) => f !== review && (isPhoto(f) || isText(f))).length
+    files = direct
     for (const f of files) {
       if (looksLikeBackup(f.bytes)) {
         changed = (await importVaultFile(f.bytes)) || changed
@@ -87,7 +90,14 @@ export function Library() {
     }
     if (lastId || changed) await refresh()
     if (failed.length) setError(`Could not read: ${failed.join(', ')}`)
-    else if (files.length === 1 && lastId) go({ name: 'song', id: lastId })
+    if (review) {
+      if (skipped) await ask.alert(`Photos and text tabs are reviewed one at a time. Opening the first one; import the other ${skipped} afterwards.`)
+      go(isPhoto(review)
+        ? { name: 'textTab', image: review.bytes, fileName: review.name }
+        : { name: 'textTab', text: new TextDecoder().decode(review.bytes), fileName: review.name })
+      return
+    }
+    if (!failed.length && files.length === 1 && lastId) go({ name: 'song', id: lastId })
   }
 
   async function backupMenu() {
@@ -135,7 +145,7 @@ ${getStorageLocation()}`, [
           <button className="primary" onClick={() => setShowNew(true)}>+ New song</button>
           <button onClick={importFiles}>Import file</button>
           <button onClick={() => go({ name: 'audio' })}>🎙 Audio → tab</button>
-          <button onClick={() => go({ name: 'textTab' })} title="Paste or open a text tab (e|--3--5--)">📝 Text tab</button>
+          <button onClick={() => go({ name: 'textTab' })} title="Read a photo of a tab, or paste / open a text tab">📷 Photo / text tab</button>
           <button onClick={backupMenu}>Backup</button>
         </div>
         {error && <div className="error">{error}</div>}

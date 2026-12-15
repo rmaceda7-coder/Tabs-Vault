@@ -287,3 +287,16 @@ input.narrow { width: 5.5rem; }
   .fret-pad .pad-frets { display: flex; overflow-x: auto; gap: .25rem; flex: 1 1 auto; scrollbar-width: none; }
   .fret-pad button { flex: 0 0 auto; min-width: 2.6rem; padding: .55rem .3rem; font-size: 1.05rem; }
 }
+
+/* Photo → tab: the photo above the text, tap to enlarge */
+.photo-box { display: flex; flex-direction: column; gap: 0.4rem; }
+.photo-thumb { max-width: 100%; max-height: 38vh; object-fit: contain; align-self: flex-start; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; cursor: zoom-in; }
+.photo-status { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--accent); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.spinner { width: 0.9rem; height: 0.9rem; border: 2px solid var(--line); border-top-color: var(--accent-hot); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.photo-zoom { position: fixed; inset: 0; z-index: 50; background: rgba(5, 6, 9, 0.96); overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 3rem 0.5rem 1rem; cursor: zoom-out; }
+.photo-zoom img { max-width: none; width: auto; min-width: 100%; height: auto; background: #fff; }
+@media (min-width: 900px) { .photo-zoom img { min-width: 0; max-width: 100%; } }
+.photo-zoom-close { position: fixed; top: calc(0.6rem + env(safe-area-inset-top)); right: 0.6rem; z-index: 51; }
+.reader-pick { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: auto; }
+.reader-pick label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--muted); }

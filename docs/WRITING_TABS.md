@@ -4,6 +4,8 @@ This guide shows how to write real riffs with the editor, from a simple line to 
 
 If you only need the list of controls, see [the user guide, section 5](USER_GUIDE.md#5-editing-a-tab).
 
+Already have the riff on paper, in a photo or as a text tab? Bring it in with **📷 Photo / text tab** ([user guide, section 4b](USER_GUIDE.md#4b-photo-or-text-tab-import-a-written-tab)): the notes arrive with an even rhythm, and this guide shows how to fix the rhythm afterwards (sections 2–4).
+
 **Contents**
 1. [How the editor thinks](#1-how-the-editor-thinks)
 2. [The basic workflow: length → fret → next](#2-the-basic-workflow-length--fret--next)

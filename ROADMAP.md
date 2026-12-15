@@ -175,12 +175,24 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - The tuning comes from the string names.
   - Review screen: the text next to the preview, warnings, Save or Add to a song.
   - 18 parser tests built on the creator's `basstabs*.txt`. Verified in the browser and on the Android emulator.
-  - **Checkpoint:** paste or open one of your text tabs and save it.
-- ⬜ **6b Photo**:
-  - Photo (camera on Android, image file on PC), read by Claude vision into the same `TabSong` (tracks, bars, notes, chord diagrams), then into a Score.
-  - The same review screen, with the photo next to the result. Nothing is saved until you confirm it.
-  - The API key is entered in Settings and kept in secure storage.
+  - **Checkpoint passed 2026-12-15** (creator: "working correctly as far as I reviewed, with basic tabs"; complex tabs to be tested later).
+- 🟧 **6b Photo (built 2026-12-15, awaiting the creator's API key and checkpoint):**
+  - **📷 Photo…** on the same screen. Claude (`claude-opus-5-5`, structured output) reads the photo and writes the tab as text into the box. Its unsure spots, chord boxes and other writing are listed for review.
+  - The photo is shown above the editable text, next to the preview. Nothing is saved until you confirm.
+  - The API key is set with **🔑 API key** and kept in the OS secure store: Windows Credential Manager, or the Android Keystore through a local Kotlin plugin. Only the native side reads it.
+  - Verified:
+    - the browser review flow with a mocked reply
+    - on Windows: the secure-store round trip, and a real HTTPS call with a fake key → 401
+    - on the Android emulator: the key encrypted in the Keystore and kept across restarts, the photo picked, the real HTTPS call → "key was not accepted"
+  - Improvement requested by the creator (2026-12-15): **Import file takes photos** (JPEG, PNG, WebP, GIF, BMP, AVIF; HEIC gets a "save as JPEG" message) and reads them straight away, so no in-app camera is needed for now.
+  - Not yet: a real photo read, which needs the creator's key.
   - **Checkpoint:** a photo of one of your handwritten sheets becomes an editable song.
+
+- 🟧 **6c On-device OCR (built 2026-12-15, the default photo reader):** free, offline recognition (Tesseract.js). The string lines are found in the ink, then erased; only the symbols on them are read, by position. Then the same parser and review screen.
+  - **Read with: This device (free) / Claude (API key)** and **Read again**.
+  - Measured note accuracy: the creator's screenshot 94 %; printed renders 69–93 %; simulated photos 74–85 %. About 1 s on desktop, 6–7 s on the emulator, also in airplane mode.
+  - **Checkpoint:** photos of your handwritten and printed sheets; report what comes out wrong (handwriting is untested).
+- ⬜ **6d Provider menu:** under 🔑 API key, choose Claude or Google Gemini (free tier), with more models later. One key per provider in the OS secure store.
 
 ## ⬜ Step 7: Sharing with bandmates
 - Export selected songs or a whole band as `.tabsvault`. On import, handle duplicates (skip, replace or keep both).

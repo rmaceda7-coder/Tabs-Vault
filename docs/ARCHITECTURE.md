@@ -37,6 +37,10 @@ Navigation is a tiny Zustand store (`src/app/store.ts`): `view = library | song(
 | `src/app/TabImport.tsx` | Text tab → song screen (view `textTab`): paste / open .txt, tuning from string names, note length, live preview next to the text, Save / Add to a song |
 | `src/import/tabSong.ts` | `TabSong`: the format every tab import produces (text now, photo next): tracks, tuning, bars (measured or not), beats, notes {string 1 = highest, fret, techniques}, sections, warnings |
 | `src/import/asciiTab.ts` | Text tab parser (pure): systems, labels → tuning (`guessTuning`), columns → beats/chords, bar lines, techniques, `(x6)` / `X4` / `RIFF 1 x2` repeats written out; `looksLikeTextTab` (content check, Android may hide the .txt name) |
+| `src/import/photoPrompt.ts` | Photo → tab: system prompt, JSON schema, `parsePhotoReading`, `readingNotes` (chords + sheet text → song notes) |
+| `src/platform/photo.ts` | Photo → tab app side: `prepareImage`, key status/save/remove, `readTabPhoto` (invoke + progress), error messages, dev mock |
+| `src-tauri/src/photo.rs` | Native: key commands, the Messages API call (streaming, error mapping); tests: status mapping, real 401 with a fake key (`--ignored`) |
+| `src-tauri/plugins/tauri-plugin-secure-store` | Local Tauri plugin: OS secure store (Windows Credential Manager / Android Keystore via `SecureStorePlugin.kt`) |
 | `src/import/toScore.ts` | `TabSong` → alphaTex → Score: lengths (given, fitted into marked bars, or a default for unmarked runs, padded with rests), sections, techniques as alphaTex note effects |
 | `src/app/backupActions.ts` | Export everything / one band; restore with duplicate strategy |
 | `src/app/store.ts` | View + cached bands/songs |
@@ -94,9 +98,40 @@ SongView ✎ Edit ─▶ EditorSession ─▶ TabEditor(loadScore(gp))
 ## Tab import (Step 6)
 
 ```
-text ─▶ parseAsciiTab ─▶ TabSong ─▶ tabSongToTex(options) ─▶ AlphaTexImporter ─▶ Score ─▶ preview / save
-photo (6b, planned) ─▶ Claude vision, strict JSON ─▶ TabSong ─┘
+text ──────────────────────────────────────▶ parseAsciiTab ─▶ TabSong ─▶ tabSongToTex ─▶ AlphaTexImporter ─▶ Score ─▶ preview / save
+photo ─▶ prepareImage (EXIF, ≤ 2576 px, JPEG ≤ 3 MB) ─▶ invoke photo_read_tab ─▶ Claude: { tabText, title, tempo, chords, notes, uncertain }
+                                                         (Rust: key from secure store, HTTPS, SSE)      └─ tabText into the text box ─┘
 ```
+
+### On-device OCR (Step 6c, the default photo reader)
+`src/ocr/engine.ts` (browser: image, canvas, Tesseract.js) + `src/ocr/layout.ts` (pure, unit-tested):
+
+```
+photo ─▶ scale (long text ≈ 3200 px wide, ≤ 4×) ─▶ grey ─▶ adaptive threshold (local mean) ─▶ despeckle (light)
+      ─▶ estimateSkew (row-sharpness search ±5°) ─▶ rotate + redo ─▶ removeEdgeBorders
+      ─▶ findBands: string lines = rows whose longest ink run (gaps bridged: max(width/120, 0.6 × glyph height, 3 × dash gap)) spans ≥ 25 % of the width
+      ─▶ removeBands (staff-line removal; columns with ink within ½ a text line above/below are kept) ─▶ despeckle (strong, ∝ scale)
+      ─▶ Tesseract (LSTM, eng best_int, PSM 6) ─▶ symbols with boxes
+      ─▶ rebuildTabText: systems by band spacing; per line: name = note letter before/at the line start, "X4" after it;
+         frets by position (letter look-alikes T→7, S→5…; two digits join only with no line ink between them;
+         "(x6)"/"(8)" against a fret = count); chord columns across strings; headings between systems ─▶ tab text
+```
+
+- The OCR never reads dashes: the lines come from the ink. The engine and model (≈ 15 MB) are bundled under `public/ocr` by `scripts/copy-ocr-assets.mjs` (npm `predev`/`prebuild`, git-ignored), so it works offline.
+- Accuracy (`scripts/ocr-bench.js`, notes right, LCS-aligned): the creator's screenshot 94 %; renders of the `basstabs*.txt` in Courier 93 %, Consolas 88 %, Arial 69 %; simulated photos (2° tilt, grey paper, noise) 85 % (Courier) / 74 % (Arial). Handwriting is not measured yet (no samples).
+- Speed: about 1 s in desktop Chromium, 6–7 s on the Android emulator.
+
+### Photo → tab with an AI model (Step 6b, optional)
+- **Claude writes text, not notes.** The structured-output schema (`src/import/photoPrompt.ts`) asks for the tab as text in the dialect the parser reads, plus metadata. The review is then the same screen: the photo above editable text, the preview beside it. `photoPrompt.test.ts` checks that a reply in the prompt's format parses correctly and that the schema suits structured outputs.
+- **Request** (`src-tauri/src/photo.rs`): `POST https://api.anthropic.com/v1/messages`, `anthropic-version: 2026-10-21`, model `claude-opus-5-5`, `output_config: { effort: "high", format: json_schema }`, `stream: true`, `max_tokens` 32000, `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`: a safety decline is retried on another model). The SSE text deltas are collected; `photo-progress` events report characters received. HTTP errors map to kinds (`bad_key`, `billing`, `rate_limit`, `overloaded`, `too_large`, `refusal`, `truncated`…) that `platform/photo.ts` turns into plain-language messages.
+- **TLS:** `reqwest` with `rustls` + `ring` and the `webpki-roots` certificates, given as a preconfigured TLS config. This avoids OpenSSL, aws-lc and the platform verifier's Android setup, so the same code works on Windows and Android.
+- **Key storage:** the local plugin `src-tauri/plugins/tauri-plugin-secure-store`.
+  - Windows: Credential Manager (`keyring`, service "TabsVault", entry `anthropic_api_key`).
+  - Android: `SecureStorePlugin.kt` encrypts with an AES-256-GCM key in the Android Keystore and keeps `iv:ciphertext` in private preferences (`tabsvault_secure_store`). An undecryptable value (data restored elsewhere) is forgotten.
+  - The plugin exposes **no JavaScript commands**. The app's commands `photo_key_status / set / clear` never return the key. The web view sends the image, the prompt and the schema; the key is added only on the Rust side.
+- **Browser dev build:** no native side. `window.__tvPhotoMock(img) → JSON string` (dev only) stands in for Claude, for the e2e test of the review flow.
+- **Import file** routes photos by content (`src/import/imageType.ts`: JPEG, PNG, WebP, GIF, BMP, AVIF readable; HEIC recognised and refused with help, since neither WebView decodes it) to the review screen, which reads them on arrival. Text tabs are routed the same way; one review file per import, while Guitar Pro files and backups import directly.
+- **Camera:** not in the app yet. Tauri's Android WebView ignores `<input capture>` and opens the photo picker, so the button was removed. A native camera intent would be a small Kotlin addition.
 
 - **Systems:** tab lines are grouped into systems. A system ends at 2+ blank lines, a line of text, or when the string names start again in order. One blank line between strings is allowed (the creator's files have it). A repeated top name does not split `E B G D A E` or `D A G D A D`.
 - **Beats:** notes are placed by their column in the original line, so lines whose names have different widths still line up (`F  --` vs `G --`). Notes whose columns overlap form a chord.

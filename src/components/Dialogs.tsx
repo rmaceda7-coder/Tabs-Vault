@@ -12,7 +12,7 @@ type Request =
   | { kind: 'confirm'; message: string; okLabel: string; danger: boolean; resolve: (v: boolean) => void }
   | { kind: 'alert'; message: string; okLabel: string; resolve: (v: boolean) => void }
   | { kind: 'choose'; message: string; choices: Choice<string>[]; resolve: (v: string | null) => void }
-  | { kind: 'prompt'; message: string; okLabel: string; initial: string; numeric?: boolean; resolve: (v: string | null) => void }
+  | { kind: 'prompt'; message: string; okLabel: string; initial: string; numeric?: boolean; secret?: boolean; resolve: (v: string | null) => void }
 
 const useDialogs = create<{ current: Request | null }>(() => ({ current: null }))
 
@@ -33,10 +33,10 @@ export const ask = {
       useDialogs.setState({ current: { kind: 'choose', message, choices, resolve: resolve as (v: string | null) => void } }),
     )
   },
-  /** `numeric`: phones show the number keyboard (frets, tempo). */
-  prompt(message: string, initial = '', okLabel = 'OK', opts: { numeric?: boolean } = {}): Promise<string | null> {
+  /** `numeric`: phones show the number keyboard (frets, tempo). `secret`: a password field (API keys). */
+  prompt(message: string, initial = '', okLabel = 'OK', opts: { numeric?: boolean; secret?: boolean } = {}): Promise<string | null> {
     return new Promise((resolve) =>
-      useDialogs.setState({ current: { kind: 'prompt', message, initial, okLabel, numeric: opts.numeric, resolve } }),
+      useDialogs.setState({ current: { kind: 'prompt', message, initial, okLabel, numeric: opts.numeric, secret: opts.secret, resolve } }),
     )
   },
 }
@@ -89,8 +89,11 @@ export function DialogHost() {
         onSubmit={(e) => { e.preventDefault(); close(true) }}
         onKeyDown={(e) => { if (e.key === 'Escape') close(false) }}
       >
-        <p>{current.message}</p>
-        {current.kind === 'prompt' && <input ref={inputRef} autoFocus value={value} inputMode={current.numeric ? 'numeric' : undefined} onChange={(e) => setValue(e.target.value)} />}
+        <p className="dialog-message">{current.message}</p>
+        {current.kind === 'prompt' && <input ref={inputRef} autoFocus value={value} inputMode={current.numeric ? 'numeric' : undefined}
+          type={current.secret ? 'password' : 'text'} autoComplete={current.secret ? 'off' : undefined}
+          autoCapitalize={current.secret ? 'none' : undefined} spellCheck={current.secret ? false : undefined}
+          onChange={(e) => setValue(e.target.value)} />}
         <div className="actions">
           {current.kind !== 'alert' && <button type="button" onClick={() => close(false)}>Cancel</button>}
           <button type="submit" autoFocus={current.kind !== 'prompt'} className={current.kind === 'confirm' && current.danger ? 'primary danger-fill' : 'primary'}>

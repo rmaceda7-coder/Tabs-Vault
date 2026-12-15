@@ -25,3 +25,9 @@ tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+# Photo → tab: the API key in the OS secure store, HTTPS to the Anthropic API
+tauri-plugin-secure-store = { path = "plugins/tauri-plugin-secure-store" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+futures-util = "0.3"
