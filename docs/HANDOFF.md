@@ -499,7 +499,7 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
-**Where we stopped (2026-12-15):** audio rounds 14–16 are committed (`3350a32`, not pushed). Step 6a (text tab import) is built and verified but **not committed**. The installers in `builds/` from 2026-12-15 include it.
+**Where we stopped (2026-12-15):** everything is committed and pushed (`3350a32` audio rounds 14–16, `d9e7050` Step 6a). The installers in `builds/` (2026-12-15 08:53) match the last commit.
 
 1. **Checkpoint of Step 6a.** Ask the creator to open one of their `basstabs*.txt` (or paste any tab from the web) with **📝 Text tab**, check the notes and sections, save it, and fix the rhythm in the editor. Collect feedback on what the parser got wrong.
 2. **Step 6b: Photo → tab** (agent `photo-import-engineer`). Decisions needed from the creator first:
