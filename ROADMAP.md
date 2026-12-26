@@ -192,6 +192,7 @@ Library, song viewer/player, practice controls, GP/MusicXML import, `.gp` export
   - **Read with: This device (free) / Claude (API key)** and **Read again**.
   - Measured note accuracy: the creator's screenshot 94 %; printed renders 69–93 %; simulated photos 74–85 %. About 1 s on desktop, 6–7 s on the emulator, also in airplane mode.
   - **Checkpoint:** photos of your handwritten and printed sheets; report what comes out wrong (handwriting is untested).
+  - **Handwriting (2026-12-18 to 12-26, in progress):** the creator's photos `phototabs1–5` arrived. Built: paper mask, line tracking across folds and curled paper, notes on or between lines, staff starts, and an on-device handwriting model (digits, x, parentheses) trained partly on the creator's own characters. Measured (each riff once): `phototabs2` 64/151, `phototabs4` 55/151, `phototabs5` 24/36; 67 of the 151 notes come from `(xN)` repeat marks, which are not read yet. Next: read `(xN)`, then automatic orientation and the heading `x2`. How to write a sheet that reads well: `WRITING_TABS.md` §13. A practice sheet from the creator comes later (not the priority).
 - ⬜ **6d Provider menu:** under 🔑 API key, choose Claude or Google Gemini (free tier), with more models later. One key per provider in the OS secure store.
 
 ## ⬜ Step 7: Sharing with bandmates

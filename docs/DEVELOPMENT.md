@@ -51,6 +51,19 @@ rm -rf public/__test-ocr   # before any build: everything in public/ ships in th
 ```
 The bench scores OCR → parser against the parsed `.txt` (notes right / missed / extra) for the creator's screenshot and for renders in several fonts and as simulated photos. Dev builds expose `window.__tvOcr = { read, parse, layout }`; `read(blob, undefined, { keepImage: true })` returns the cleaned image the OCR saw (`debug.image`), and `{ psm }` tries another page-segmentation mode.
 
+### Handwriting model (on-device photo reader)
+The model in `public/models/hand-digits/` (digits, x, parentheses; 28×28) is trained outside the app:
+```bash
+# once, in a scratch folder (not the repo): TensorFlow.js for Node + MNIST
+npm init -y && npm install @tensorflow/tfjs-node@4.22.0
+npm install-scripts approve @tensorflow/tfjs-node && npm rebuild @tensorflow/tfjs-node
+cp node_modules/@tensorflow/tfjs-node/deps/lib/tensorflow.dll node_modules/@tensorflow/tfjs-node/lib/napi-v8/   # Windows
+# MNIST: train/t10k images and labels (idx) from storage.googleapis.com/cvdf-datasets/mnist/, gunzipped into data/
+# then, from the repo:
+TFJS_DIR=<scratch> MNIST_DIR=<scratch>/data EXTRA=.test-audio/handwriting-samples.json EPOCHS=6 node scripts/train-hand-digits.cjs
+```
+About 5 minutes on this PC. `EXTRA` adds the creator's labelled characters: `train` joins the training data, `test` is only measured. To label more, run the photo reader with `{ keepGlyphs: true }` (dev hook) and align each line's readings with the reference tab; the session-4 snippet is in HANDOFF. The app prepares characters with `normalizeGlyph`, which must match `normalize()` in the script.
+
 ### Rust tests (photo → tab, secure store)
 ```powershell
 cd src-tauri

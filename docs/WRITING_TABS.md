@@ -4,7 +4,7 @@ This guide shows how to write real riffs with the editor, from a simple line to 
 
 If you only need the list of controls, see [the user guide, section 5](USER_GUIDE.md#5-editing-a-tab).
 
-Already have the riff on paper, in a photo or as a text tab? Bring it in with **📷 Photo / text tab** ([user guide, section 4b](USER_GUIDE.md#4b-photo-or-text-tab-import-a-written-tab)): the notes arrive with an even rhythm, and this guide shows how to fix the rhythm afterwards (sections 2–4).
+Already have the riff on paper, in a photo or as a text tab? Bring it in with **📷 Photo / text tab** ([user guide, section 4b](USER_GUIDE.md#4b-photo-or-text-tab-import-a-written-tab)): the notes arrive with an even rhythm, and this guide shows how to fix the rhythm afterwards (sections 2–4). Writing a tab by hand to photograph later? [Section 13](#13-writing-on-paper-for-the-photo-reader) shows how to write it so the app reads it well.
 
 **Contents**
 1. [How the editor thinks](#1-how-the-editor-thinks)
@@ -19,6 +19,7 @@ Already have the riff on paper, in a photo or as a text tab? Bring it in with **
 10. [Writing on the phone](#10-writing-on-the-phone)
 11. [Cheat sheet](#11-cheat-sheet)
 12. [Not possible yet](#12-not-possible-yet)
+13. [Writing on paper for the photo reader](#13-writing-on-paper-for-the-photo-reader)
 
 ---
 
@@ -197,3 +198,35 @@ These aren't available yet. Their notation is kept if it comes from an imported 
 - slides into a note from nowhere, and other bend shapes (pre-bend, release)
 - grace notes, tremolo picking marks, whammy bar
 - chord names and chord boxes (planned in Step 8)
+
+## 13. Writing on paper for the photo reader
+
+The app reads a photo of a handwritten tab on the device ([user guide, section 4b](USER_GUIDE.md#4b-photo-or-text-tab-import-a-written-tab)). It reads one character at a time, so a few writing habits make a big difference. You don't need to change how you write tabs, only how clearly.
+
+### The page
+- Use tab paper or draw the string lines with a ruler. Notes can go **on** the lines or **in the spaces between** them; keep the same style on the whole page.
+- Write the string names (`F C G D`, `e B G D A E`) before each staff and draw a short bar line after them, so the names are not read as notes.
+- Leave a free line between staves for the heading (`RIFF 1 x2`).
+- Fold lines and curled paper are fine, but a flat sheet reads best. Take the photo straight on, in good light, with the tab upright (lines running left to right).
+
+### The numbers
+- Write each fret clearly inside its string's space, without touching the lines above or below. Part of a number that crosses into the next space can end up on the wrong string.
+- Leave a clear gap between notes. A two-digit fret (`12`) is written with its digits close together.
+- Write a `7` the same way each time (with or without a crossbar is fine), and keep a `1` as a single straight stroke.
+
+### Repeated notes: `2(x12)`
+Write a note played several times the usual way, `2(x12)`: the fret, then the count in parentheses. Make it easy to read:
+- **Curved, tall parentheses**, a bit taller than the digits. The `(` tells the reader that a count follows; a thin straight `(` looks like a `1`, and `(x12)` would read as the notes 1 4 1 2.
+- **A small, clear cross for the `x`**, smaller than the digits. A tall `x` with a hook is read as a `4`.
+- **A small gap between the note and `(`, but `(x12)` itself written tightly together**, so the note and its count stay apart and the count stays one unit.
+- **Keep the whole mark in the note's space**, not touching the lines.
+- **Always write the `x`**: `1(x6)`, not `1(6)`. Without it, `(6)` looks like a separate note 6.
+- **For 2–4 repeats, write the notes out** (`2 2 2 2`). Single digits read most reliably, and the spacing also shows the rhythm. Use `(xN)` for longer runs such as `(x9)` or `(x12)`.
+
+Today the reader does not turn a handwritten `(x12)` into twelve notes yet, so check each count in the text box after reading. Writing them as above is what that improvement is built on.
+
+### Repeated parts: `RIFF 1 x2`
+Write the repeat count to the right of the heading, on the free line above the staff. The handwritten `x2` is not read yet: add it in the text box after reading.
+
+### Teaching the app your handwriting
+The handwriting model learns from samples of the writer's own characters. A practice sheet helps it most: on tab paper, write a row `1 2 3 4 5 6 7 8 9 0`, a row of repeat marks the way you usually write them, `(x2) (x4) (x6) (x9) (x12)`, and a row of single `x ( )` characters. Then photograph it and give the photo, with what it says, to whoever maintains the app (see [DEVELOPMENT.md](DEVELOPMENT.md#handwriting-model-on-device-photo-reader)).

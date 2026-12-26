@@ -2,7 +2,7 @@
 
 > **Read this first.** It is the single source of truth for where the project stands, how to run it, what was decided, and what comes next. Then read [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The roadmap with per-step status is in [../ROADMAP.md](../ROADMAP.md).
 
-Last updated: 2026-12-15, session 3. Done: audio rounds 2–16 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (passed), **Step 6a text tab import** (passed), **Step 6b photo → tab** (built, awaiting the creator's API key). **Resume at §7, item 2.**
+Last updated: 2026-12-26, session 5 (handwritten photos: sessions 4–5 in §2, committed and pushed). Done: audio rounds 2–16 (Step 3 passed), Step 3b tempo map, library naming, user guide, Step 4 editor (passed), Step 5 editor input and techniques ("editor behaves correctly"), UI/UX round (passed), **Step 6a text tab import** (passed), **Step 6b photo → tab** (built, awaiting the creator's API key). **Resume at §2, "Session 5", Next item 1 (handwritten `(xN)` repeat marks).**
 Repository: https://github.com/rmaceda7-coder/Tabs-Vault
 
 ---
@@ -473,6 +473,64 @@ Requested: "Auto detect tempo, sometimes tempo can be different due to song dyna
     - **Not measured: handwriting** (no samples yet). Ask the creator for 2–3 photos of handwritten sheets plus the tab they show, save them in `.test-audio`, and add them to the bench.
   - **Not verified:** a real photo read with Claude (needs a key with credits): accuracy, time and cost per photo. The Windows desktop UI was not driven by hand; its native paths were covered by the Rust tests above.
 
+### Session 4 (2026-12-18): handwritten photos
+- The creator added `.test-audio/phototabs1–4.jpg` (Galaxy S23, 3000×4000, EXIF orientation 6) and `basstabs16.txt`, the tab they show (302 notes with the x2 repeats).
+- **What the photos look like:**
+  - the page is sideways even after EXIF (the phone was upright over a sideways sheet)
+  - 6-line tab paper with the 4-string part **written in the spaces between the lines**: the top 4 spaces are F C G D
+  - folded and wavy paper (a crease shifts the right half by more than one line spacing)
+  - a wooden table in the frame
+  - handwriting: `7` with a crossbar, `2` like `Z`, small `(x6)`
+- **Built this session** (uncommitted; typed-tab bench unchanged: screenshot 142/159, Courier 91 %, Consolas 88 %, Arial 69 %, simulated photos 90 % / 73 %):
+  - `paperMask`: keeps the largest bright, low-saturation region, so the table is gone
+  - `trackLines` + `cleanTracked`: follows curved and folded lines strip by strip, with a common per-strip shift; used when it finds ≥ 25 % more line length than `findBands`
+  - line-aware `removeBands`, so handwritten digits lying along a line are not cut
+  - `removeLongVerticals` (crease)
+  - `components` / `glyphTokens`: notes read one by one (Tesseract PSM 7, whitelist `0-9x()`) when the page reading finds < 60 % as many notes as there are ink tokens on the lines
+  - `photoStringLines`: staff grouping (gap > 2.6 spacings), missing-line fill, **on-line vs between-line detection** (virtual lines halfway between)
+  - `dropUnusedLines`: trims the unused bottom spaces
+  - dev: `read(blob, undefined, { rotate, keepImage })` returns an overlay (lines red, tokens green with what was read)
+- **Measured on the handwritten photos** (rotation forced upright): **3–13 of 302 notes right (1–4 %)**. The layout is mostly right now; the failures are:
+  1. **Tesseract cannot read this handwriting.** Many tokens come back empty or wrong (8→1, 7→3). It is a print engine.
+  2. The right half of staves 2–3 in `phototabs2` is not tracked: the lines there are faint and break up after thresholding.
+  3. Orientation is not automatic yet. The photos need 270°, but EXIF says 90°.
+- **Creator's decision:** both, on-device first (a handwriting recognizer, then Gemini's free tier through the provider menu). Commit only when handwriting reads better.
+- **Handwriting model (built the same day, uncommitted):**
+  - `public/models/hand-digits/` (171 KB, 13 classes: 0–9, x, (, )), trained by `scripts/train-hand-digits.cjs`
+  - training data: MNIST + synthetic x/parentheses + the creator's own characters (41 from `phototabs2`, labelled automatically by aligning each line's reading with `basstabs16.txt`; saved in `.test-audio/handwriting-samples.json`, which is git-ignored)
+  - MNIST test accuracy 98.9 %; the creator's held-out characters (from `phototabs4`) 29/35
+  - the engine splits each note token into characters (`tokenChars`), prepares them like the training data (`normalizeGlyph`), and classifies them in one batch (TensorFlow.js 3.21, already in the app). A token's characters stay one number.
+  - Tracking also fits a per-strip stretch (curled paper), matches lines to rows in order (no crossing), and drops specks smaller than 0.55 of the string spacing.
+  - **Handwritten photos, counting each riff once (151 notes): `phototabs2` 62 (41 %), `phototabs4` 48 (32 %); `phototabs1` and `phototabs3` 3 and 14.**
+  - Typed bench unchanged.
+  - Caveat: all four photos show the same sheet, so the held-out numbers flatter the model.
+- **Round 2 (same day): `phototabs5` + `basstabs17`** (riff 2 in 7th position), 5-line staves with notes in the spaces, `F C G D` written before each staff, and a sample row `1 2 3 4 5 6 7 8 9 0`. Changes:
+  - handwriting mode is chosen when the page reading and the model **disagree** (Tesseract is confidently wrong on handwriting: 91–94 % confidence)
+  - "between lines" is decided per staff
+  - a staff is a run of evenly spaced lines; a double gap counts only inside a staff, and a missing line is filled only there
+  - string lines span the staff, with notes only after the staff's **left bar** (`staffStarts`), so the names before it are not notes
+  - tracked lines must be seen in ≥ 55 % of the strips they span
+  - retrained with 107 of the creator's characters (the sample row's `4` is in two strokes, so it was skipped)
+  - results: the creator's held-out characters **38/40**; `phototabs5` **24/36**, with staff 2 almost exact; `phototabs2` 64/151, `phototabs4` 46/151 (each riff once). Typed bench unchanged.
+  - Fixed on the way: the audio test "finds the notes when far less than 10 % of the take is silence" analyses 61 s of audio (~5 s) and timed out at the 5 s default on a busy machine. It now has a 60 s limit like the other heavy audio tests.
+  - The creator's samples are skewed: many 7/0/1, only one or two each of 3, 4, x and parentheses. A practice sheet was requested.
+### Session 5 (2026-12-26): lines past the crease
+- New dev bench for the handwritten photos: `.playwright-mcp/hand-bench.js` (git-ignored; run with Playwright `browser_run_code_unsafe` after copying `phototabs*.jpg` and `basstabs16/17.txt` into `public/__test-ocr/`). It reads each photo at 270°, scores it against `basstabs16` (riff `x2` removed, so each riff counts once) or `basstabs17`, and saves the overlays. `.playwright-mcp/probe-lines.js` draws the tracked lines on the photo (a dot = a strip where the line was really seen).
+- **Finding:** since the round-2 changes, the lines right of the crease were already tracked on `phototabs2`. On `phototabs4` they **zigzagged**: evenly spaced lines also match when shifted by a whole spacing, so the per-strip shift flipped up and down on faint strips.
+- **Fix (`trackLines`):** a common shift bigger than the match tolerance costs `0.3 × tol` per live line, so a jump wins only when it clearly lines up better (a real fold). New unit test "tracks faint, broken lines past a fold without jumping between lines" (fails without the fix: a line jumps 32 px).
+- **Measured:** `phototabs4` **46 → 55**/151. `phototabs2` 64, `phototabs5` 24/36, `phototabs1` 3, `phototabs3` 9: unchanged. Typed bench unchanged (142/159, 91 / 88 / 69 %, photos 90 / 73 %). `npm test` 167/167. Not run on the Android emulator: it changes a pure function only, no platform code; run it with the next installer build.
+- **Biggest remaining loss: the `(xN)` repeat marks.** 67 of the 151 reference notes come from `2(x12)`, `1(x6)`, `2(x4)` and `6(x9)`/`10(x9)`/`0(x9)`. The handwriting model reads `(x9)` as `4 9` or `x` as `4`, so each mark gives one or two wrong notes instead of N repeats. Counting only the 84 written notes, `phototabs2` is at 64/84 and `phototabs4` at 55/84.
+- **Next, in order of expected gain:**
+  1. **Read `(xN)` after a note**: on a string line, a token whose first character is `(` (or a tall thin stroke) followed by an `x`-like glyph and digits is a repeat count for the previous note, not notes. Reading it right is worth up to 67 notes per sheet.
+  2. Staff 1 of `phototabs2`: the left half (`3 2(x12) 3 3 1(x6)`) gives no tokens. A line under the notes is not erased and glues them into one blob.
+  3. Automatic orientation (lines vertical: turn 90°; then 90° vs 270° by reading confidence).
+  4. Read the handwritten repeat marks in headings (`x2`); without them each riff is written once.
+  5. Why `phototabs1`/`3` don't switch to handwriting mode (the line test or the page-reading test).
+  6. More labelled characters from new sheets (the creator's practice sheet, later), then retrain.
+  7. The provider menu with Gemini.
+- **Docs:** `WRITING_TABS.md` §13 "Writing on paper for the photo reader" (page layout, numbers, how to write `2(x12)` so it reads well, `RIFF 1 x2`, the practice sheet). `USER_GUIDE.md` §4b says what handwriting reading does today, its limits (`(xN)` and heading `x2` not read yet), and that a sideways photo must be turned upright in the gallery first (no rotate control in the app yet).
+- **Creator's decision (2026-12-26):** commit and push the handwriting work now (this replaces the session-4 "commit only when handwriting reads better"). The practice sheet comes later; it is not the priority.
+
 ## 3. What was implemented (by area)
 
 ### 3.1 Library and practice (Step 0–1)
@@ -547,6 +605,8 @@ Pipeline: audio → (reference-pitch correction) → Basic Pitch in a worker →
 ---
 
 ## 7. Next steps (recommended order)
+**Update 2026-12-26:** the handwriting reader (sessions 4–5, §2) is committed and pushed; resume at §2, "Session 5", Next item 1. The installers in `builds/` are older than this work.
+
 **Where we stopped (2026-12-15, evening):** everything is committed and pushed: Step 6a text tab, 6b photo with an AI model (optional), the photo import improvement (Import file takes images), and 6c on-device OCR (the default photo reader). The installers in `builds/` (2026-12-15 11:34) match it. Next: the creator's checkpoint with real photos (handwriting untested), then the provider menu (6d).
 
 1. **Step 6a checkpoint passed (2026-12-15):** "working correctly as far as I reviewed, with basic tabs". The creator will test more complex tabs later; fix whatever comes back.

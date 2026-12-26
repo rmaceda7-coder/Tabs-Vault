@@ -42,6 +42,20 @@ export interface Band {
   /** where the line's ink starts and ends */
   x0: number
   x1: number
+  /** for curved or folded lines: the line's centre (x, y) along its length, sorted by x */
+  pts?: [number, number][]
+}
+
+/** The line's centre row at x (follows curves and folds when the line was tracked). */
+export function bandY(band: Band, x: number): number {
+  const p = band.pts
+  if (!p || p.length === 0) return band.y
+  if (x <= p[0][0]) return p[0][1]
+  if (x >= p[p.length - 1][0]) return p[p.length - 1][1]
+  let i = 1
+  while (p[i][0] < x) i++
+  const [xa, ya] = p[i - 1], [xb, yb] = p[i]
+  return ya + ((yb - ya) * (x - xa)) / (xb - xa || 1)
 }
 
 // ---------------------------------------------------------------- image side
@@ -52,6 +66,66 @@ const median = (xs: number[]) => {
   return s[s.length >> 1]
 }
 
+
+/**
+ * The page in a photo: blocks that are bright and nearly colourless (paper), the largest
+ * connected region of them, holes filled. Everything else (a wooden table, a hand, the floor)
+ * is outside. Returns 1 per pixel inside the page. A plain screenshot is all page.
+ */
+export function paperMask(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, block = Math.max(8, Math.round(Math.max(width, height) / 160))): Uint8Array {
+  const bw = Math.ceil(width / block), bh = Math.ceil(height / block)
+  const paper = new Uint8Array(bw * bh)
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    let r = 0, g = 0, b = 0, n = 0
+    for (let y = by * block; y < Math.min(height, (by + 1) * block); y += 2) for (let x = bx * block; x < Math.min(width, (bx + 1) * block); x += 2) {
+      const i = (y * width + x) * 4
+      r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; n++
+    }
+    r /= n; g /= n; b /= n
+    const max = Math.max(r, g, b), min = Math.min(r, g, b)
+    const sat = max ? (max - min) / max : 0
+    paper[by * bw + bx] = max > 110 && sat < 0.28 ? 1 : 0
+  }
+  // largest connected paper region
+  const label = new Int32Array(bw * bh)
+  let bestLabel = 0, bestSize = 0, next = 0
+  for (let i = 0; i < bw * bh; i++) {
+    if (!paper[i] || label[i]) continue
+    next++
+    let size = 0
+    const stack = [i]
+    label[i] = next
+    while (stack.length) {
+      const p = stack.pop()!
+      size++
+      const px = p % bw
+      for (const q of [p - bw, p + bw, px > 0 ? p - 1 : -1, px < bw - 1 ? p + 1 : -1]) {
+        if (q >= 0 && q < bw * bh && paper[q] && !label[q]) { label[q] = next; stack.push(q) }
+      }
+    }
+    if (size > bestSize) { bestSize = size; bestLabel = next }
+  }
+  const page = new Uint8Array(bw * bh)
+  for (let i = 0; i < bw * bh; i++) page[i] = label[i] === bestLabel ? 1 : 0
+  // fill holes (heavy writing, a photo inside the page): outside = reachable from the border
+  const outside = new Uint8Array(bw * bh)
+  const stack: number[] = []
+  for (let x = 0; x < bw; x++) for (const y of [0, bh - 1]) { const i = y * bw + x; if (!page[i] && !outside[i]) { outside[i] = 1; stack.push(i) } }
+  for (let y = 0; y < bh; y++) for (const x of [0, bw - 1]) { const i = y * bw + x; if (!page[i] && !outside[i]) { outside[i] = 1; stack.push(i) } }
+  while (stack.length) {
+    const p = stack.pop()!
+    const px = p % bw
+    for (const q of [p - bw, p + bw, px > 0 ? p - 1 : -1, px < bw - 1 ? p + 1 : -1]) {
+      if (q >= 0 && q < bw * bh && !page[q] && !outside[q]) { outside[q] = 1; stack.push(q) }
+    }
+  }
+  const mask = new Uint8Array(width * height)
+  for (let y = 0; y < height; y++) {
+    const by = Math.floor(y / block)
+    for (let x = 0; x < width; x++) mask[y * width + x] = outside[by * bw + Math.floor(x / block)] ? 0 : 1
+  }
+  return mask
+}
 
 /** Adaptive threshold (local mean over a window): uneven light on paper photos is fine. */
 export function binarize(gray: Uint8Array, width: number, height: number, window = Math.max(15, Math.round(width / 40)), offset = 12): Bitmap {
@@ -271,7 +345,9 @@ export function findBands(b: Bitmap, minLength = 0.25): Band[] {
   }
   // merge bands much closer than the usual string spacing (a thick stroke split in two);
   // drop page borders
-  const kept = bands.filter((bd) => !(bd.x0 <= 2 && bd.x1 >= b.width - 3))
+  // page borders: full-width lines, or lines hugging the top/bottom edge of the image
+  const edge = Math.max(4, b.height * 0.01)
+  const kept = bands.filter((bd) => !(bd.x0 <= 2 && bd.x1 >= b.width - 3) && bd.y > edge && bd.y < b.height - edge)
   const spacing = median(kept.slice(1).map((bd, i) => bd.y - kept[i].y))
   const mergeBelow = Math.max(4, spacing * 0.3)
   const merged: Band[] = []
@@ -288,37 +364,205 @@ export function findBands(b: Bitmap, minLength = 0.25): Band[] {
 }
 
 /**
+ * String lines that may be curved, tilted or folded (paper photos): each vertical strip of the
+ * page gives the rows where a line runs (most of the strip's width is ink), and these are
+ * linked strip to strip. All lines in a strip may move together (a crease shifts the whole
+ * right half of a page), so each strip first finds the common vertical shift that best lines
+ * up the tracked lines with its rows, then matches line to row.
+ */
+export function trackLines(b: Bitmap, maxGap = dashGap(b)): Band[] {
+  const W = b.width, H = b.height
+  const strips = Math.max(8, Math.min(48, Math.round(W / 90)))
+  const sw = W / strips
+  type Peak = { y: number; top: number; bottom: number }
+  const peaks: Peak[][] = []
+  for (let s = 0; s < strips; s++) {
+    const xa = Math.round(s * sw), xb = Math.round((s + 1) * sw)
+    const need = (xb - xa) * 0.6
+    const list: Peak[] = []
+    let start = -1
+    for (let y = 0; y <= H; y++) {
+      // longest run of ink in this strip's row, small gaps (between typed dashes) bridged,
+      // and dense enough not to be scattered text
+      let best = 0
+      if (y < H) {
+        const row = y * W
+        let a = -1, last = -1, count = 0
+        for (let x = xa; x < xb; x++) {
+          if (!b.data[row + x]) continue
+          if (a < 0 || x - last > maxGap) {
+            if (a >= 0 && last - a + 1 > best && count > (last - a + 1) * 0.35) best = last - a + 1
+            a = x; count = 0
+          }
+          last = x; count++
+        }
+        if (a >= 0 && last - a + 1 > best && count > (last - a + 1) * 0.35) best = last - a + 1
+      }
+      if (y < H && best >= need) { if (start < 0) start = y }
+      else if (start >= 0) {
+        // a line stroke, not a blob (thick dark areas are not lines)
+        if (y - start <= Math.max(6, H / 150)) list.push({ y: (start + y - 1) / 2, top: start, bottom: y - 1 })
+        start = -1
+      }
+    }
+    peaks.push(list)
+  }
+  const gaps = peaks.flatMap((l) => l.slice(1).map((p, i) => p.y - l[i].y)).filter((g) => g > 3)
+  const spacing = median(gaps) || 20
+  const tol = Math.max(3, spacing * 0.3)
+
+  type Track = { pts: [number, number][]; tops: number[]; bottoms: number[]; last: number; lastStrip: number }
+  const tracks: Track[] = []
+  for (let s = 0; s < strips; s++) {
+    const cx = (s + 0.5) * sw
+    // lines stay alive across a gap (a crease, a smudge) of up to 8 strips
+    const live = tracks.filter((t) => s - t.lastStrip <= 8)
+    const ps = peaks[s]
+    // common move of all live lines towards this strip's rows: a shift (a fold can move the
+    // page by more than one line spacing; a wrong whole-line shift leaves an edge line of each
+    // staff unmatched, so the true one still costs least) and a small stretch (curled paper
+    // spreads the lines apart, like perspective)
+    let shift = 0, stretch = 1
+    const mid = live.length ? live.reduce((n, t) => n + t.last, 0) / live.length : 0
+    const move = (y: number) => mid + (y - mid) * stretch + shift
+    if (live.length && ps.length) {
+      let best = Infinity
+      const range = Math.round(spacing * 2.2)
+      for (const a of [0.94, 0.96, 0.98, 1, 1.02, 1.04, 1.06]) for (let d = -range; d <= range; d++) {
+        let cost = 0
+        for (const t of live) {
+          const yy = mid + (t.last - mid) * a + d
+          let m = tol
+          for (const p of ps) { const e = Math.abs(yy - p.y); if (e < m) m = e }
+          cost += m
+        }
+        cost += Math.abs(d) * 0.01 + Math.abs(a - 1) * 2 // prefer no move on ties
+        // evenly spaced lines also match when shifted by a whole spacing; a jump that big must
+        // clearly line up better (a real fold), or faint strips zigzag from line to line
+        if (Math.abs(d) > tol) cost += live.length * tol * 0.3
+        if (cost < best) { best = cost; shift = d; stretch = a }
+      }
+    }
+    // match lines to rows keeping their top-to-bottom order (lines on paper never cross):
+    // an alignment of the two sorted lists, skipping a line or a row costs `tol`
+    const L = [...live].sort((a, c) => move(a.last) - move(c.last))
+    const nL = L.length, nP = ps.length
+    const D = Array.from({ length: nL + 1 }, () => new Float64Array(nP + 1))
+    for (let i = 1; i <= nL; i++) D[i][0] = i * tol
+    for (let j = 1; j <= nP; j++) D[0][j] = j * tol
+    for (let i = 1; i <= nL; i++) for (let j = 1; j <= nP; j++) {
+      const e = Math.abs(move(L[i - 1].last) - ps[j - 1].y)
+      D[i][j] = Math.min(D[i - 1][j] + tol, D[i][j - 1] + tol, e <= tol ? D[i - 1][j - 1] + e : Infinity)
+    }
+    const used = new Set<number>()
+    const done = new Set<Track>()
+    for (let i = nL, j = nP; i > 0 && j > 0;) {
+      const e = Math.abs(move(L[i - 1].last) - ps[j - 1].y)
+      if (e <= tol && Math.abs(D[i][j] - (D[i - 1][j - 1] + e)) < 1e-9) {
+        const t = L[i - 1], p = ps[j - 1]
+        done.add(t); used.add(j - 1)
+        t.pts.push([cx, p.y]); t.tops.push(p.y - p.top); t.bottoms.push(p.bottom - p.y)
+        t.last = p.y; t.lastStrip = s
+        i--; j--
+      } else if (Math.abs(D[i][j] - (D[i - 1][j] + tol)) < 1e-9) i--
+      else j--
+    }
+    // lines that just missed this strip keep moving with the page
+    for (const t of live) if (!done.has(t)) t.last = move(t.last)
+    ps.forEach((p, j) => {
+      if (!used.has(j)) tracks.push({ pts: [[cx, p.y]], tops: [p.y - p.top], bottoms: [p.bottom - p.y], last: p.y, lastStrip: s })
+    })
+  }
+
+  const bands: Band[] = []
+  for (const t of tracks) {
+    const span = t.pts[t.pts.length - 1][0] - t.pts[0][0] + sw
+    if (span < W * 0.25 || t.pts.length < 3) continue
+    // a printed line is seen in most strips along its length; a path through scribbles is not
+    if (t.pts.length < (span / sw) * 0.55) continue
+    const y = median(t.pts.map((p) => p[1]))
+    const up = Math.ceil(median(t.tops)), dn = Math.ceil(median(t.bottoms))
+    // exact ends: walk along the line from its first/last strip while the ink continues
+    const inkNear = (x: number) => {
+      const c = Math.round(bandY({ y, top: 0, bottom: 0, x0: 0, x1: 0, pts: t.pts }, x))
+      for (let yy = Math.max(0, c - up - 1); yy <= Math.min(H - 1, c + dn + 1); yy++) if (b.data[yy * W + x]) return true
+      return false
+    }
+    let x0 = Math.round(t.pts[0][0]), x1 = Math.round(t.pts[t.pts.length - 1][0])
+    for (let x = x0, miss = 0; x >= 0 && miss <= maxGap; x--) { if (inkNear(x)) { x0 = x; miss = 0 } else miss++ }
+    for (let x = x1, miss = 0; x < W && miss <= maxGap; x++) { if (inkNear(x)) { x1 = x; miss = 0 } else miss++ }
+    if ((x0 <= 2 && x1 >= W - 3) || y < Math.max(4, H * 0.01) || y > H - Math.max(4, H * 0.01)) continue // page border
+    bands.push({ y, top: Math.round(y - up), bottom: Math.round(y + dn), x0, x1, pts: t.pts })
+  }
+  return cleanTracked(bands.sort((a, c) => a.y - c.y))
+}
+
+/**
+ * Tracked lines minus leftovers: pieces much shorter than the page's main lines (a fold, a
+ * smudge) and duplicates that run along a longer line at about the same height.
+ */
+export function cleanTracked(bands: Band[]): Band[] {
+  if (bands.length < 2) return bands
+  const len = (b: Band) => b.x1 - b.x0
+  const maxLen = Math.max(...bands.map(len))
+  const long = bands.filter((b) => len(b) >= maxLen * 0.4)
+  const gaps = long.slice(1).map((b, i) => b.y - long[i].y).filter((g) => g > 0)
+  const spacing = median(gaps) || 20
+  return long.filter((b) => !long.some((o) => {
+    if (o === b || len(o) <= len(b)) return false
+    const xa = Math.max(o.x0, b.x0), xb = Math.min(o.x1, b.x1)
+    if (xb <= xa) return false
+    const mid = (xa + xb) / 2
+    return Math.abs(bandY(o, mid) - bandY(b, mid)) < spacing * 0.4
+  }))
+}
+
+/**
  * Erases the string lines (staff-line removal): a line pixel is cleared unless something
  * crosses the line there (a digit or letter has ink just above or below the stroke). The OCR
  * then sees isolated characters instead of characters glued to dashes.
  */
-export function removeBands(b: Bitmap, bands: Band[]): Bitmap {
+export function removeBands(b: Bitmap, bands: Band[], reachFactor = 0.35): Bitmap {
   const out = new Uint8Array(b.data)
   const W = b.width
   const gaps = bands.slice(1).map((bd, i) => bd.y - bands[i].y).filter((g) => g > 0)
   // how far above/below the line a character reaches (≈ half a text line)
-  const reach = Math.max(6, Math.round(median(gaps) * 0.35) || 15)
+  const reach = Math.max(6, Math.round(median(gaps) * reachFactor) || 15)
+  // pixels that belong to any line's stroke do not count as a character crossing a line
+  const lineMask = new Uint8Array(W * b.height)
+  for (const band of bands) {
+    const half = Math.ceil((band.bottom - band.top + 1) / 2) + 1
+    for (let x = Math.max(0, band.x0 - 2); x <= Math.min(W - 1, band.x1 + 2); x++) {
+      const c = Math.round(bandY(band, x))
+      for (let y = Math.max(0, c - half); y <= Math.min(b.height - 1, c + half); y++) lineMask[y * W + x] = 1
+    }
+  }
+  const glyphInk = (i: number) => b.data[i] && !lineMask[i]
   for (const band of bands) {
     const thick = band.bottom - band.top + 1
     const pad = Math.max(1, Math.round(thick / 2))
-    const top = Math.max(0, band.top - pad)
-    const bottom = Math.min(b.height - 1, band.bottom + pad)
-    const upA = Math.max(0, top - reach), upB = Math.max(0, top - 2)
-    const dnA = Math.min(b.height - 1, bottom + 2), dnB = Math.min(b.height - 1, bottom + reach)
+    const half = Math.ceil(thick / 2) + pad
     // columns that belong to a character: ink above or below the stroke, within reach
     const x0 = Math.max(0, band.x0 - 2), x1 = Math.min(W - 1, band.x1 + 2)
     const glyph = new Uint8Array(x1 - x0 + 1)
+    const centre = new Int32Array(x1 - x0 + 1)
     for (let x = x0; x <= x1; x++) {
+      const c = Math.round(bandY(band, x))
+      centre[x - x0] = c
+      const top = c - half, bottom = c + half
+      const upA = Math.max(0, top - reach), upB = Math.max(0, top - 2)
+      const dnA = Math.min(b.height - 1, bottom + 2), dnB = Math.min(b.height - 1, bottom + reach)
       let ink = 0
-      for (let y = upA; y <= upB && !ink; y++) ink = b.data[y * W + x]
-      for (let y = dnA; y <= dnB && !ink; y++) ink = b.data[y * W + x]
+      for (let y = upA; y <= upB && !ink; y++) ink = glyphInk(y * W + x) ? 1 : 0
+      for (let y = dnA; y <= dnB && !ink; y++) ink = glyphInk(y * W + x) ? 1 : 0
       glyph[x - x0] = ink
     }
     for (let x = x0; x <= x1; x++) {
       // keep a 1-pixel margin around character columns
       const i = x - x0
       if (glyph[i] || glyph[i - 1] || glyph[i + 1]) continue
-      for (let y = top; y <= bottom; y++) out[y * W + x] = 0
+      const c = centre[i]
+      for (let y = Math.max(0, c - half); y <= Math.min(b.height - 1, c + half); y++) out[y * W + x] = 0
     }
   }
   return { width: b.width, height: b.height, data: out }
@@ -337,17 +581,286 @@ export function removeEdgeBorders(b: Bitmap): Bitmap {
   return { width: W, height: H, data: out }
 }
 
+/** Clears vertical strokes longer than `minLen` (a paper crease, a page edge), anywhere. */
+export function removeLongVerticals(b: Bitmap, minLen: number): Bitmap {
+  const out = new Uint8Array(b.data)
+  const W = b.width, H = b.height
+  for (let x = 0; x < W; x++) {
+    let start = -1, gap = 0
+    for (let y = 0; y <= H; y++) {
+      const ink = y < H && (b.data[y * W + x] || (x > 0 && b.data[y * W + x - 1]) || (x < W - 1 && b.data[y * W + x + 1]))
+      if (ink) { if (start < 0) start = y; gap = 0; continue }
+      if (start >= 0 && ++gap > 3) {
+        const end = y - gap
+        if (end - start >= minLen) for (let k = start; k <= end; k++) out[k * W + x] = 0
+        start = -1
+        gap = 0
+      }
+    }
+  }
+  return { width: W, height: H, data: out }
+}
+
+export interface Box { x0: number; y0: number; x1: number; y1: number; area: number }
+
+/** Connected ink blobs (8-connected) with at least `minArea` pixels. */
+export function components(b: Bitmap, minArea = 12): Box[] {
+  const W = b.width, H = b.height
+  const seen = new Uint8Array(W * H)
+  const out: Box[] = []
+  const stack: number[] = []
+  for (let i = 0; i < W * H; i++) {
+    if (!b.data[i] || seen[i]) continue
+    let x0 = W, y0 = H, x1 = 0, y1 = 0, area = 0
+    stack.length = 0
+    stack.push(i)
+    seen[i] = 1
+    while (stack.length) {
+      const p = stack.pop()!
+      const x = p % W, y = (p - x) / W
+      area++
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue
+        const q = ny * W + nx
+        if (b.data[q] && !seen[q]) { seen[q] = 1; stack.push(q) }
+      }
+    }
+    if (area >= minArea) out.push({ x0, y0, x1, y1, area })
+  }
+  return out
+}
+
+/** A run of handwritten characters on one string line ("12", "2(x12)"), to be read as one. */
+export interface GlyphToken { band: Band; x0: number; y0: number; x1: number; y1: number }
+
+/**
+ * Groups ink blobs into tokens per string line: blobs near a line (within ~half the line
+ * spacing) are assigned to the closest one; blobs that overlap horizontally merge (a broken
+ * digit, an "i" dot); neighbours closer than ~half a character join one token.
+ */
+export function glyphTokens(blobs: Box[], bands: Band[]): GlyphToken[] {
+  if (!bands.length) return []
+  const gaps = bands.slice(1).map((bd, i) => bd.y - bands[i].y).filter((g) => g > 0)
+  const spacing = median(gaps) || 40
+  const sized = blobs.filter((bx) => bx.y1 - bx.y0 >= spacing * 0.15 && bx.y1 - bx.y0 <= spacing * 1.6 && bx.x1 - bx.x0 <= spacing * 2)
+  const charH = median(sized.map((bx) => bx.y1 - bx.y0)) || spacing * 0.6
+  const per = new Map<Band, Box[]>()
+  for (const bx of sized) {
+    const cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2
+    let best: Band | null = null, bestD = Infinity
+    for (const bd of bands) {
+      // only ink inside the staff: string names written before it ("F C G D") are not notes
+      if (cx < bd.x0 + charH * 0.2 || cx > bd.x1 + charH) continue
+      const d = Math.abs(bandY(bd, cx) - cy)
+      if (d < bestD) { bestD = d; best = bd }
+    }
+    if (best && bestD <= spacing * 0.5) {
+      if (!per.has(best)) per.set(best, [])
+      per.get(best)!.push(bx)
+    }
+  }
+  const tokens: GlyphToken[] = []
+  for (const [band, list] of per) {
+    list.sort((a, c) => a.x0 - c.x0)
+    let cur: GlyphToken | null = null
+    for (const bx of list) {
+      // handwritten numbers have wider gaps inside them than print ("1 2" for 12)
+      if (cur && bx.x0 - cur.x1 < charH * 0.45) {
+        cur.x1 = Math.max(cur.x1, bx.x1); cur.y0 = Math.min(cur.y0, bx.y0); cur.y1 = Math.max(cur.y1, bx.y1)
+      } else {
+        if (cur) tokens.push(cur)
+        cur = { band, x0: bx.x0, y0: bx.y0, x1: bx.x1, y1: bx.y1 }
+      }
+    }
+    if (cur) tokens.push(cur)
+  }
+  // a dot, a stub or a speck on its own is not a token
+  // specks, dirt and line stubs are much smaller than written characters
+  return tokens.filter((t) => t.y1 - t.y0 >= Math.max(charH * 0.45, spacing * 0.55))
+}
+
+/**
+ * A line halfway between two lines (follows both along curves). Where only one of them was
+ * found (a line seen on part of the page), it follows that one, offset by their usual gap.
+ */
+function midBand(a: Band, b: Band): Band {
+  const x0 = Math.min(a.x0, b.x0), x1 = Math.max(a.x1, b.x1)
+  const ox0 = Math.max(a.x0, b.x0), ox1 = Math.min(a.x1, b.x1)
+  const xs = [...new Set([...(a.pts ?? []).map((p) => p[0]), ...(b.pts ?? []).map((p) => p[0]), x0, x1])].filter((x) => x >= x0 && x <= x1).sort((p, q) => p - q)
+  const overlap = xs.filter((x) => x >= ox0 && x <= ox1)
+  const gap = overlap.length ? median(overlap.map((x) => bandY(b, x) - bandY(a, x))) : b.y - a.y
+  const yAt = (x: number) => {
+    const inA = x >= a.x0 && x <= a.x1, inB = x >= b.x0 && x <= b.x1
+    if (inA && inB) return (bandY(a, x) + bandY(b, x)) / 2
+    return inA ? bandY(a, x) + gap / 2 : bandY(b, x) - gap / 2
+  }
+  const pts = xs.map((x) => [x, yAt(x)] as [number, number])
+  const y = (a.y + b.y) / 2
+  return { y, top: Math.round(y - 1), bottom: Math.round(y + 1), x0, x1, pts }
+}
+
+/**
+ * The string lines of a photographed sheet. Staves are grouped (a much larger gap starts a new
+ * one) and a missing line (a gap of about two spacings) is filled in. Then the notes decide
+ * whether they are written ON the printed lines or BETWEEN them (some players write a 4-string
+ * part in the spaces of 6-line paper): in the second case the string lines are the spaces'
+ * middles.
+ */
+export function photoStringLines(bands: Band[], blobs: Box[]): { systems: Band[][]; between: boolean } {
+  if (bands.length < 2) return { systems: bands.length ? [bands] : [], between: false }
+  const gaps = bands.slice(1).map((b, i) => b.y - bands[i].y).filter((g) => g > 0)
+  const spacing = median(gaps) || 20
+  const systems = groupSystems(bands, 2.6).map((sys) => {
+    // a staff is a run of evenly spaced lines: each gap is the usual one (±20 %) or one line
+    // missing (two gaps, ±10 %). Stray lines (scribbles, another page) sit off that rhythm.
+    const ok = (gap: number) => Math.abs(gap - spacing) <= spacing * 0.2 || Math.abs(gap - 2 * spacing) <= spacing * 0.2
+    let best: [number, number] = [0, 0]
+    for (let a = 0; a < sys.length; a++) {
+      let b = a
+      while (b + 1 < sys.length && ok(sys[b + 1].y - sys[b].y)) b++
+      if (b - a > best[1] - best[0]) best = [a, b]
+    }
+    let run = sys.slice(best[0], best[1] + 1)
+    // a missing line is always inside a staff: a double gap at either end is a stray line
+    while (run.length > 2 && run[1].y - run[0].y > spacing * 1.5) run = run.slice(1)
+    while (run.length > 2 && run[run.length - 1].y - run[run.length - 2].y > spacing * 1.5) run = run.slice(0, -1)
+    // fill a missing line inside the staff
+    const out: Band[] = [run[0]]
+    for (let i = 1; i < run.length; i++) {
+      if (run[i].y - run[i - 1].y > spacing * 1.6) out.push(midBand(run[i - 1], run[i]))
+      out.push(run[i])
+    }
+    return out
+  }).filter((sys) => sys.length >= 2)
+  // where do the digits sit: near a line (on it) or near the middle of a space (between)?
+  // Decided per staff (a page can hold an empty staff, or stray lines)
+  const decide = (sys: Band[]): boolean | null => {
+    const offsets: number[] = []
+    for (const bx of blobs) {
+      const h = bx.y1 - bx.y0
+      if (h < spacing * 0.3 || h > spacing * 1.6) continue
+      const cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2
+      if (cx < sys[0].x0 || cx > sys[0].x1) continue
+      const ys = sys.map((b) => bandY(b, cx))
+      if (cy < ys[0] - spacing * 0.6 || cy > ys[ys.length - 1] + spacing * 0.6) continue
+      offsets.push(Math.min(...ys.map((y) => Math.abs(y - cy))) / spacing)
+    }
+    return offsets.length >= 4 ? median(offsets) > 0.3 : null
+  }
+  const votes = systems.map(decide)
+  const decided = votes.filter((v): v is boolean => v !== null)
+  // staves with too few notes to tell follow the others
+  const fallback = decided.length ? decided.filter(Boolean).length * 2 >= decided.length : false
+  const between = votes.map((v) => v ?? fallback)
+  return {
+    systems: systems.map((sys, i) => {
+      const lines = between[i] ? sys.slice(1).map((b, k) => midBand(sys[k], b)) : sys.map((b) => ({ ...b }))
+      // all string lines of a staff start and end with the staff (names written before it
+      // are not notes; a line seen on part of the page still covers the whole staff)
+      const x0 = median(sys.map((b) => b.x0)), x1 = median(sys.map((b) => b.x1))
+      lines.forEach((b) => { b.x0 = x0; b.x1 = x1 })
+      return lines
+    }),
+    between: between.some(Boolean),
+  }
+}
+
+/**
+ * The left bar of each staff: a vertical stroke spanning (most of) the staff's height near its
+ * left end. Notes are written after it; string names ("F C G D") often stand before it.
+ * Returns, per staff, the x of the bar (or the staff's start when there is none).
+ */
+export function staffStarts(b: Bitmap, systems: Band[][]): number[] {
+  return systems.map((sys) => {
+    const x0 = Math.max(0, Math.round(Math.min(...sys.map((l) => l.x0))))
+    const span = Math.round(b.width * 0.25)
+    for (let x = x0; x < Math.min(b.width, x0 + span); x++) {
+      const top = Math.round(bandY(sys[0], x)), bottom = Math.round(bandY(sys[sys.length - 1], x))
+      if (bottom - top < 10) continue
+      let ink = 0
+      for (let y = top; y <= bottom; y++) if (b.data[y * b.width + x] || (x > 0 && b.data[y * b.width + x - 1]) || (x + 1 < b.width && b.data[y * b.width + x + 1])) ink++
+      if (ink >= (bottom - top + 1) * 0.8) return x
+    }
+    return x0
+  })
+}
+
+/**
+ * The characters of a token: its ink blobs, with blobs stacked over each other (a "5" whose
+ * top bar is separate, the dot of a stroke) merged into one character, left to right.
+ */
+export function tokenChars(blobs: Box[], t: { x0: number; y0: number; x1: number; y1: number }): Box[] {
+  const inside = blobs.filter((b) => b.x0 >= t.x0 - 1 && b.x1 <= t.x1 + 1 && b.y0 >= t.y0 - 1 && b.y1 <= t.y1 + 1).sort((a, c) => a.x0 - c.x0)
+  const chars: Box[] = []
+  for (const b of inside) {
+    const prev = chars[chars.length - 1]
+    const overlap = prev ? Math.min(prev.x1, b.x1) - Math.max(prev.x0, b.x0) : -1
+    if (prev && overlap > Math.min(prev.x1 - prev.x0, b.x1 - b.x0) * 0.5) {
+      prev.x0 = Math.min(prev.x0, b.x0); prev.x1 = Math.max(prev.x1, b.x1)
+      prev.y0 = Math.min(prev.y0, b.y0); prev.y1 = Math.max(prev.y1, b.y1)
+      prev.area += b.area
+    } else chars.push({ ...b })
+  }
+  return chars
+}
+
+/**
+ * One character as the handwriting model expects it (MNIST's convention, the same as
+ * scripts/train-hand-digits.cjs): ink = 1, fitted into a 20×20 box keeping its shape, centred
+ * by its centre of ink in 28×28.
+ */
+export function normalizeGlyph(b: Bitmap, box: { x0: number; y0: number; x1: number; y1: number }): Float32Array {
+  const N = 28
+  const w = box.x1 - box.x0 + 1, h = box.y1 - box.y0 + 1
+  const s = 20 / Math.max(w, h)
+  const bw = Math.max(1, Math.round(w * s)), bh = Math.max(1, Math.round(h * s))
+  // area sampling (each target pixel averages its source rectangle), then threshold
+  const tmp = new Float32Array(bw * bh)
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const sx0 = box.x0 + Math.floor(x / s), sx1 = box.x0 + Math.max(Math.floor(x / s), Math.ceil((x + 1) / s) - 1)
+    const sy0 = box.y0 + Math.floor(y / s), sy1 = box.y0 + Math.max(Math.floor(y / s), Math.ceil((y + 1) / s) - 1)
+    let ink = 0, n = 0
+    for (let yy = sy0; yy <= Math.min(box.y1, sy1); yy++) for (let xx = sx0; xx <= Math.min(box.x1, sx1); xx++) { ink += b.data[yy * b.width + xx]; n++ }
+    tmp[y * bw + x] = n && ink / n >= 0.3 ? 1 : 0
+  }
+  let mx = 0, my = 0, m = 0
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (tmp[y * bw + x]) { mx += x; my += y; m++ }
+  const ox = Math.round(14 - (m ? mx / m : bw / 2)), oy = Math.round(14 - (m ? my / m : bh / 2))
+  const out = new Float32Array(N * N)
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const X = x + ox, Y = y + oy
+    if (X >= 0 && Y >= 0 && X < N && Y < N && tmp[y * bw + x]) out[Y * N + X] = 1
+  }
+  return out
+}
+
+/**
+ * Staff paper often has more lines than the instrument has strings (6-line tab paper, a
+ * 4-string bass part on its top 4 lines). Drops lines at the bottom of every system that no
+ * note ever uses, keeping at least `min` lines.
+ */
+export function dropUnusedLines(systems: Band[][], used: Set<Band>, min = 4): Band[][] {
+  const lastUsed = Math.max(-1, ...systems.flatMap((sys) => sys.map((b, i) => (used.has(b) ? i : -1))))
+  const keep = Math.max(min, lastUsed + 1)
+  return systems.map((sys) => sys.slice(0, Math.min(sys.length, keep)))
+}
+
 // ---------------------------------------------------------------- text side
 
 
 /** Groups bands into systems: a gap much larger than the usual string spacing starts a new one. */
-export function groupSystems(bands: Band[]): Band[][] {
+export function groupSystems(bands: Band[], breakAt = 1.3): Band[][] {
   if (!bands.length) return []
   const gaps = bands.slice(1).map((b, i) => b.y - bands[i].y)
   const g = median(gaps.filter((x) => x > 0)) || 1
   const systems: Band[][] = [[bands[0]]]
   for (let i = 1; i < bands.length; i++) {
-    if (gaps[i - 1] > g * 1.3) systems.push([])
+    if (gaps[i - 1] > g * breakAt) systems.push([])
     systems[systems.length - 1].push(bands[i])
   }
   return systems
@@ -368,7 +881,7 @@ interface Token {
 /** Symbols that sit on one band, left to right. */
 function symbolsOn(band: Band, all: OcrSymbol[], half: number): OcrSymbol[] {
   return all
-    .filter((s) => Math.abs((s.y0 + s.y1) / 2 - band.y) <= half)
+    .filter((s) => Math.abs((s.y0 + s.y1) / 2 - bandY(band, (s.x0 + s.x1) / 2)) <= half)
     .sort((a, b) => a.x0 - b.x0)
 }
 
@@ -507,9 +1020,9 @@ export interface OcrResult {
  * Builds tab text from the string lines found in the ink and the OCR symbols.
  * `lines` are OCR text lines (for headings and other writing).
  */
-export function rebuildTabText(bands: Band[], lines: OcrLine[], lineInk?: LineInk): OcrResult {
+export function rebuildTabText(bands: Band[], lines: OcrLine[], lineInk?: LineInk, opts: { trimUnusedLines?: boolean } = {}): OcrResult {
   const warnings: string[] = []
-  const systems = groupSystems(bands)
+  let systems = groupSystems(bands)
   if (!systems.length) {
     return { text: '', systems: 0, notes: 0, warnings: ['No string lines found in the photo. Use a sharp, straight photo of the tab, or type it next to the photo.'] }
   }
@@ -518,6 +1031,15 @@ export function rebuildTabText(bands: Band[], lines: OcrLine[], lineInk?: LineIn
   const spacing = median(systems.flatMap((sys) => sys.slice(1).map((b, i) => b.y - sys[i].y))) || digitW * 3
   const half = Math.min(spacing * 0.48, digitW * 2.2)
 
+  // lines no digit ever sits on, at the bottom of each system (6-line paper, 4 strings used)
+  const usedBands = new Set<Band>()
+  for (const sym of allSymbols) if (/\d/.test(sym.t)) {
+    const cy = (sym.y0 + sym.y1) / 2, cx = (sym.x0 + sym.x1) / 2
+    let best: Band | null = null, bd = Infinity
+    for (const b of bands) { const d = Math.abs(bandY(b, cx) - cy); if (d < bd) { bd = d; best = b } }
+    if (best && bd <= half) usedBands.add(best)
+  }
+  if (opts.trimUnusedLines && systems.every((sys) => sys.length >= 5)) systems = dropUnusedLines(systems, usedBands)
   const counts = new Map<number, number>()
   for (const s of systems) counts.set(s.length, (counts.get(s.length) ?? 0) + 1)
   const strings = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0]
@@ -525,12 +1047,12 @@ export function rebuildTabText(bands: Band[], lines: OcrLine[], lineInk?: LineIn
 
   // each symbol belongs to the closest string line only
   const nearestBand = (sym: OcrSymbol) => {
-    const cy = (sym.y0 + sym.y1) / 2
+    const cy = (sym.y0 + sym.y1) / 2, cx = (sym.x0 + sym.x1) / 2
     let best = bands[0]
-    for (const bd of bands) if (Math.abs(bd.y - cy) < Math.abs(best.y - cy)) best = bd
+    for (const bd of bands) if (Math.abs(bandY(bd, cx) - cy) < Math.abs(bandY(best, cx) - cy)) best = bd
     return best
   }
-  const onAnyBand = (l: OcrLine) => bands.some((b) => Math.abs((l.y0 + l.y1) / 2 - b.y) <= half)
+  const onAnyBand = (l: OcrLine) => bands.some((b) => Math.abs((l.y0 + l.y1) / 2 - bandY(b, (l.x0 + l.x1) / 2)) <= half)
   const textLines = lines.filter((l) => !onAnyBand(l) && /[A-Za-z0-9]/.test(l.text))
 
   const out: string[] = []

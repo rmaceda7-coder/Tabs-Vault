@@ -24,7 +24,7 @@ describe('long takes played almost non-stop', () => {
     expect(notes.slice(-4).map((n) => n.pitch)).toEqual([38, 43, 38, 43])
     // no drift: the last attack is where it was played (frames are 221 samples, not 10 ms)
     expect(Math.abs(notes[notes.length - 1].start - (lead + (plucks - 1) * step))).toBeLessThan(0.03)
-  })
+  }, 60000) // a 61 s take takes ~5 s to analyse: no margin under the 5 s default on a busy machine
 })
 
 const OPEN = [41, 36, 31, 26] // D standard bass: F2 C2 G1 D1

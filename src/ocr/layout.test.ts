@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { despeckle, estimateSkew, findBands, groupSystems, rebuildTabText, removeBands, type Band, type Bitmap, type OcrLine, type OcrSymbol } from './layout'
+import { despeckle, estimateSkew, findBands, groupSystems, rebuildTabText, removeBands, trackLines, type Band, type Bitmap, type OcrLine, type OcrSymbol } from './layout'
 import { parseAsciiTab } from '../import/asciiTab'
 
 const W = 600
@@ -25,6 +25,28 @@ describe('ink analysis', () => {
     expect(bands[0].x0).toBe(60)
     expect(bands[0].x1).toBeGreaterThan(550)
     expect(groupSystems(bands).map((s) => s.length)).toEqual([4, 4])
+  })
+
+  it('tracks faint, broken lines past a fold without jumping between lines', () => {
+    // two 6-line staves; left of the fold the lines are solid, right of it the paper drops by
+    // 8 px and each line shows only in some strips (faint ink breaking up after thresholding)
+    const w = 1800, h = 520
+    const b: Bitmap = { width: w, height: h, data: new Uint8Array(w * h) }
+    const ys = [60, 90, 120, 150, 180, 210, 300, 330, 360, 390, 420, 450]
+    let seed = 3
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    const sw = w / 20
+    for (const y0 of ys) for (let s = 0; s < 20; s++) {
+      const right = s >= 10
+      if (right && rand() < 0.45) continue
+      const y = y0 + (right ? 8 : 0) + (right ? Math.round((rand() - 0.5) * 6) : 0)
+      for (let x = Math.max(40, Math.round(s * sw)); x < Math.min(w - 40, Math.round((s + 1) * sw)); x++) for (let t = 0; t < 3; t++) b.data[(y + t) * w + x] = 1
+    }
+    const bands = trackLines(b)
+    expect(bands.length).toBe(12)
+    bands.forEach((band, i) => {
+      for (const [x, y] of band.pts!) expect(Math.abs(y - (ys[i] + 1 + (x >= w / 2 ? 8 : 0)))).toBeLessThan(8)
+    })
   })
 
   it('ignores short runs and page borders', () => {

@@ -174,6 +174,9 @@ Nothing is saved until you press Save. Songs made from a photo are tagged *from 
 - The string lines themselves (typed dashes or drawn lines), straightened if the photo is slightly tilted.
 - String names at the start of each line (`F C G D`, `e B G D A E`), so the tuning is set for you.
 - Fret numbers (also two-digit ones like `12`), chords (numbers in the same column), `(x6)` after a fret, `X4` after a line, `h p b / ~` written straight after a fret, and headings such as `RIFF 1 x2` above a part.
+- **Handwriting** is read note by note with a small handwriting model that runs on the device. It finds the string lines even on folded or curled paper, and it works whether you write the numbers **on** the lines or **in the spaces between** them. Two limits today:
+  - repeat counts like `2(x12)` are **not read correctly yet** in handwriting (the `x` is often taken for a `4`): check each one and fix it in the text box
+  - the `x2` next to a handwritten heading is not read yet: add it in the text box
 - Not yet: slides drawn as long `~~~~` between notes, bends drawn as arrows, rhythm notation. Add them in the text box or the editor.
 
 **Tips for a photo that reads well**
@@ -181,7 +184,8 @@ Nothing is saved until you press Save. Songs made from a photo are tagged *from 
 - Straight on, in good light, without shadows across the page; fill the frame with the tab.
 - One page (or half a page) per photo. Crop away other things on the desk.
 - Screenshots of a tab on a screen read best of all.
-- Printed tabs read better than handwriting on the device. For handwriting, write the numbers clearly on the lines and leave space between them; or use **Read with: Claude**.
+- **The tab must be upright in the photo** (the string lines running left to right). If you photographed a sheet lying sideways, turn the photo in your gallery app first and save it; the app does not turn it for you yet.
+- Printed tabs read better than handwriting on the device. For handwriting, follow [Writing on paper for the photo reader](WRITING_TABS.md#13-writing-on-paper-for-the-photo-reader) in the writing guide; or use **Read with: Claude**.
 
 **Optional: an AI model with an API key**
 
